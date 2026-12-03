@@ -21,6 +21,7 @@ public class CheckoutController {
   @GetMapping("/bills/{id}/options") public Result options(@PathVariable long id,@RequestParam(required=false) Long beforeVoucherId){return Result.ok(bills.options(id,beforeVoucherId));}
   @PostMapping("/bills/{id}/quote") public Result quote(@PathVariable long id,@RequestBody JsonNode input){return Result.ok(bills.quote(id,input));}
   @PostMapping("/bills/{id}/pay") public Result pay(@PathVariable long id,@RequestBody JsonNode input){return Result.ok(bills.pay(id,input));}
+  @PostMapping("/merchant/bills/{id}/refund") public Result refund(@PathVariable long id,@RequestBody JsonNode input){return Result.ok(bills.refund(id,input));}
   @PostMapping("/merchant/bills/{id}/reverse") public Result reverse(@PathVariable long id,@RequestBody JsonNode input){return Result.ok(bills.reverse(id,input));}
   @GetMapping("/rules") public Result listRules(@RequestParam long shopId){return Result.ok(rules.list(shopId));}
   @PostMapping("/rules") public Result writeRule(@RequestBody JsonNode input){return Result.ok(rules.write(input));}

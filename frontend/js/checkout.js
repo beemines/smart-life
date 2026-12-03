@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const idPattern = /^[1-9][0-9]{0,18}$/;
+  const maxVouchers = 3;
   function cents(value, allowZero) {
     const text = String(value).trim();
     if (!/^\d+(\.\d{1,2})?$/.test(text)) throw new Error('金额须为最多两位小数的人民币金额');
@@ -10,15 +11,25 @@
     return amount;
   }
   function validId(value) { if (typeof value !== 'string' || !idPattern.test(value)) throw new Error('请输入完整的有效编号'); return value; }
+  function refundFields(fields) {
+    const amount = cents(fields.amount, false);
+    const reason = String(fields.reason || '').trim();
+    if (!reason || reason.length > 255) throw new Error('请填写部分退款原因（最多255字）');
+    return {amount, reason};
+  }
   function data(response) { if (response?.success === false) throw new Error(response.errorMsg || '操作失败'); return response.data; }
+  function refundStorageKey(billId) {
+    // Reuse the login-session namespace and the logout cleanup already used for orders.
+    return typeof util === 'undefined' ? null : `smartlife:order:${util.orderSessionKey()}:checkout-refund:${billId}`;
+  }
   window.createCheckout = function (api, onError) {
     return {
       items: [], nextTime: null, nextId: null, hasMore: false, loading: false, listGeneration: 0,
       detail: null, detailOpen: false, merchantDetail: false, detailGeneration: 0, quoteGeneration: 0,
       busy: false, quoting: false, lookup: '', merchant: false, admin: false,
       options: {vouchers: [], merchants: [], platforms: [], hasMoreVouchers: false, nextVoucherId: null}, voucherLoading: false,
-      voucherId: '', merchantId: '', platformId: '', automatic: true,
-      creation: null,
+      voucherIds: [], merchantId: '', platformId: '', automatic: true, maxVouchers,
+      creation: null, refundRequests: {},
       async capabilities() {
         try { const result = data(await api.get('/checkout/capabilities')); this.merchant = result.merchant === true; this.admin = result.admin === true; }
         catch (e) { onError(String(e)); }
@@ -56,17 +67,33 @@
         this.quoteGeneration++; this.quoting = false;
         if (this.detail) this.detail.quote = null;
       },
-      close() { this.detailGeneration++; this.selectionChanged(); this.voucherLoading = false; this.detail = null; this.detailOpen = false; },
+      voucherDisabled(voucher) {
+        return voucher.eligible === false || typeof voucher.id !== 'string' || !idPattern.test(voucher.id)
+          || (this.voucherIds.length >= maxVouchers && !this.voucherIds.includes(voucher.id));
+      },
+      toggleVoucher(voucher, checked) {
+        if (this.busy || this.merchantDetail || !this.detail?.canQuote || this.voucherDisabled(voucher)) return;
+        const selected = this.voucherIds.includes(voucher.id);
+        if (checked === selected) return;
+        this.voucherIds = checked ? this.voucherIds.concat(voucher.id) : this.voucherIds.filter(id => id !== voucher.id);
+        this.selectionChanged();
+      },
+      close() { this.detailGeneration++; this.selectionChanged(); this.voucherLoading = false; this.voucherIds = []; this.detail = null; this.detailOpen = false; },
       async open(id, merchant) {
         if (this.busy) return;
         this.close(); const generation = this.detailGeneration;
         this.merchantDetail = !!merchant;
-        this.voucherId = ''; this.merchantId = ''; this.platformId = ''; this.automatic = true;
+        this.merchantId = ''; this.platformId = ''; this.automatic = true;
         this.options = {vouchers: [], merchants: [], platforms: [], hasMoreVouchers: false, nextVoucherId: null};
         try {
           const bill = data(await api.get('/checkout/' + (merchant ? 'merchant/' : '') + 'bills/' + encodeURIComponent(validId(id))));
           if (generation !== this.detailGeneration) return;
           this.detail = bill; this.detailOpen = true;
+          if (merchant && bill.state === 'PAID' && !this.refundRequests[id]) {
+            let pending;
+            try { pending=JSON.parse(sessionStorage.getItem(refundStorageKey(id))); } catch { /* Storage may be unavailable. */ }
+            this.refundRequests[id]=Array.isArray(pending) ? pending : [];
+          }
           if (!merchant && bill.canQuote) {
             // Selections start empty; an earlier token must not describe different choices.
             this.detail.quote = null;
@@ -97,14 +124,26 @@
         this.detail.quote = null; this.quoting = true;
         try {
           const result = data(await api.post('/checkout/bills/' + encodeURIComponent(id) + '/quote', {
-            voucherId: this.voucherId || null, automatic: this.automatic,
+            voucherIds: this.voucherIds.slice(), automatic: this.automatic,
             merchantId: this.automatic ? null : this.merchantId || null, platformId: this.automatic ? null : this.platformId || null
           }));
           if (generation === this.quoteGeneration && detailGeneration === this.detailGeneration && this.detail?.id === id) this.detail = result;
         } catch (e) { if (generation === this.quoteGeneration && detailGeneration === this.detailGeneration) onError(String(e)); }
         finally { if (generation === this.quoteGeneration) this.quoting = false; }
       },
+      get pendingRefund() {
+        return this.merchantDetail && this.detail?.state === 'PAID'
+          ? this.refundRequests[this.detail.id]?.at(-1) ?? null : null;
+      },
+      saveRefundRequests(billId, requests) {
+        this.refundRequests[billId]=requests;
+        try {
+          const key=refundStorageKey(billId);
+          if (key) requests.length ? sessionStorage.setItem(key, JSON.stringify(requests)) : sessionStorage.removeItem(key);
+        } catch { /* Memory still preserves the request in the current page. */ }
+      },
       async action(action, fields = {}) {
+        if (action === 'refund') return this.refund(fields);
         const permission = {pay: 'canPay', cancel: 'canCancel', confirm: 'canConfirm', reverse: 'canReverse'}[action];
         if (!permission || this.busy || this.quoting || !this.detail?.[permission]) return;
         const id = this.detail.id, generation = this.detailGeneration, merchant = this.merchantDetail;
@@ -129,10 +168,48 @@
           if (this.busy) {
             try {
               const refreshed = data(await api.get('/checkout/' + (merchant ? 'merchant/' : '') + 'bills/' + encodeURIComponent(id)));
-              if (generation === this.detailGeneration) { this.selectionChanged(); this.detail = refreshed; }
+              if (generation === this.detailGeneration) {
+                this.selectionChanged(); this.detail = refreshed;
+                // A different tab may have replaced the quote. Never pay a token not quoted for these controls.
+                if (!merchant && refreshed.canQuote) this.detail.quote = null;
+              }
               await this.load(true);
             } catch (refreshError) { if (generation === this.detailGeneration) this.close(); }
           }
+        } finally { this.busy = false; }
+      },
+      async refund(fields) {
+        if (this.busy || !this.merchantDetail || this.detail?.state !== 'PAID' || (!this.detail.canRefund && !this.pendingRefund)) return false;
+        const id = this.detail.id, generation = this.detailGeneration;
+        let requestKey;
+        try {
+          const payload = refundFields(fields);
+          const requests = this.refundRequests[id] || [];
+          const existing = requests.find(r=>r.amount === payload.amount && r.reason === payload.reason);
+          if (!existing && (!this.detail.canRefund || payload.amount >= this.detail.refundable)) {
+            throw new Error('部分退款须低于当前未退补付款；退回全部补付款请用全额撤销');
+          }
+          if (!existing && requests.length >= 8) throw new Error('请先核对或重试已有的待确认退款');
+          requestKey = existing?.key ?? crypto.randomUUID();
+          if (!existing) this.saveRefundRequests(id,[...requests,{...payload,key:requestKey}]);
+          this.busy = true;
+          const result = data(await api.post('/checkout/merchant/bills/' + encodeURIComponent(id) + '/refund', {...payload, requestKey}, {keepBusinessStatus:true}));
+          this.saveRefundRequests(id,this.refundRequests[id].filter(r=>r.key!==requestKey));
+          if (generation === this.detailGeneration) this.detail = result;
+          await this.load(true);
+          return true;
+        } catch (e) {
+          if (this.busy) {
+            // A timeout may occur after a commit. Refresh the balance but retain the exact request key.
+            if (e?.response?.status===400) this.saveRefundRequests(id,this.refundRequests[id].filter(r=>r.key!==requestKey));
+            try {
+              const refreshed = data(await api.get('/checkout/merchant/bills/' + encodeURIComponent(id)));
+              if (generation === this.detailGeneration) this.detail = refreshed;
+              await this.load(true);
+            } catch { /* Keep the detail open so the same request can be retried. */ }
+          }
+          onError(e?.response?.data?.errorMsg || String(e));
+          return false;
         } finally { this.busy = false; }
       }
     };
@@ -161,19 +238,43 @@
       </el-dialog></section>`
   };
   window.SmartLifeCheckoutPanel = {
-    data() { return {client: window.createCheckout(axios, e=>this.$message.error(e)), confirmTotal:'', confirmExcluded:'0', reason:'', ruleBusy:false, rules:[], ruleShop:'', rule:{title:'',scope:'MERCHANT',kind:'FULL_REDUCTION',threshold:'0',reduction:'1',payableBps:'9000',cap:'0',priority:'0',stackMerchant:true,stackVoucher:true,stackPlatform:true,beginTime:'',endTime:'',active:true}, grantRule:'',grantUser:'',grantKey:null,revokeId:''}; },
+    data() { return {client: window.createCheckout(axios, e=>this.$message.error(e)), confirmTotal:'', confirmExcluded:'0', reason:'', refundAmount:'', refundReason:'', ruleBusy:false, rules:[], ruleShop:'', rule:{title:'',scope:'MERCHANT',kind:'FULL_REDUCTION',threshold:'0',reduction:'1',payableBps:'9000',cap:'0',priority:'0',stackMerchant:true,stackVoucher:true,stackPlatform:true,beginTime:'',endTime:'',active:true}, grantRule:'',grantUser:'',grantKey:null,revokeId:''}; },
     created() { this.client.load(true); this.client.capabilities(); },
     beforeUnmount() { this.client.close(); this.client.listGeneration++; },
-    computed: { calculation() { return this.client.detail?.settlement?.calculation || this.client.detail?.quote?.calculation; } },
+    computed: {
+      calculation() { return this.client.detail?.settlement?.calculation || this.client.detail?.quote?.calculation; },
+      voucherLines() { return Array.isArray(this.calculation?.voucherLines) ? this.calculation.voucherLines : []; }
+    },
     methods: {
       ...helpers,
       async openBill(id, merchant) { await this.client.open(id,merchant); this.fillConfirmation(); },
-      fillConfirmation() { const bill=this.client.detail; if(bill){this.confirmTotal=(bill.total/100).toFixed(2);this.confirmExcluded=(bill.excluded/100).toFixed(2);} },
+      fillConfirmation() {
+        const bill=this.client.detail, pending=this.client.pendingRefund;
+        if(bill){this.confirmTotal=(bill.total/100).toFixed(2);this.confirmExcluded=(bill.excluded/100).toFixed(2);}
+        this.reason = '';
+        this.refundAmount = pending ? (pending.amount/100).toFixed(2) : '';
+        this.refundReason = pending?.reason || '';
+      },
       async lookup() { await this.client.lookupBill(); this.fillConfirmation(); },
       async act(action) {
-        const messages={pay:'确认按当前服务端报价模拟补付并核销？代金券整张核销，未用面值不找零。',cancel:'确认取消此消费账单？',confirm:'确认本店消费总额及不参与优惠金额？将使旧报价失效。',reverse:'确认全额撤销？仅模拟退回本次补付款，并恢复原券使用资格；券有效期不延长。'};
-        try { await this.$confirm(messages[action],'确认操作',{confirmButtonText:'确认',cancelButtonText:'返回'}); } catch(e){return;}
-        await this.client.action(action,{total:this.confirmTotal,excluded:this.confirmExcluded,reason:this.reason});
+        const generation = this.client.detailGeneration;
+        const fields = {total:this.confirmTotal,excluded:this.confirmExcluded,reason:this.reason};
+        const messages={pay:'确认按当前服务端报价模拟补付并核销？所选代金券均整张核销，未用面值不找零。',cancel:'确认取消此消费账单？',confirm:'确认本店消费总额及不参与优惠金额？将使旧报价失效。',reverse:'确认全额撤销？仅模拟退回剩余未退的补付款，并恢复原券使用资格；券有效期不延长。'};
+        if (action === 'refund') {
+          const pending = this.client.pendingRefund;
+          fields.amount = pending && !this.client.detail.canRefund ? (pending.amount/100).toFixed(2) : this.refundAmount;
+          fields.reason = pending && !this.client.detail.canRefund ? pending.reason : this.refundReason;
+          try {
+            const {amount} = refundFields(fields);
+            messages.refund = '确认提交 ' + this.money(amount) + ' 的模拟部分退款？仅退补付款，不恢复用券资格。';
+          } catch (e) { this.$message.error(String(e)); return; }
+        }
+        try { await this.$confirm(messages[action],'确认操作',{confirmButtonText:'确认',cancelButtonText:'返回',customClass:'checkout-confirm-dialog'}); } catch(e){return;}
+        if (generation !== this.client.detailGeneration) return;
+        const done = await this.client.action(action,fields);
+        if (action === 'refund' && done && generation === this.client.detailGeneration) {
+          this.refundAmount = ''; this.refundReason = ''; this.$message.success('模拟部分退款已确认');
+        }
       },
       async loadRules() { if(this.ruleBusy)return;this.ruleBusy=true;try{this.rules=data(await axios.get('/checkout/rules',{params:{shopId:validId(this.ruleShop.trim())}}));}catch(e){this.$message.error(String(e));}finally{this.ruleBusy=false;} },
       async saveRule() {
@@ -198,7 +299,7 @@
       <p v-if="!client.loading && !client.items.length">暂无消费账单，可从商户详情发起到店买单。</p>
       <article class="order-card" v-for="bill in client.items" :key="bill.id"><div><strong>{{bill.shopName}}</strong><span>{{state(bill.state)}}</span></div><p>消费 {{money(bill.total)}} · 不参与优惠 {{money(bill.excluded)}}</p><small>账单号：{{bill.id}}</small><div><small>{{time(bill.createdAt)}}</small><el-button :disabled="client.busy" @click="openBill(bill.id,false)">查看消费账单</el-button></div></article>
       <el-button v-if="client.hasMore" :loading="client.loading" @click="client.load(false)">加载更多账单</el-button>
-      <section v-if="client.merchant || client.admin" class="merchant-panel"><h4>商户消费账单</h4><p class="orders-note">查询并确认当前有权限管理的店铺消费，已结账可全额撤销。</p><el-input v-model="client.lookup" placeholder="输入完整消费账单号" aria-label="消费账单号" @keyup.enter="lookup"></el-input><el-button :disabled="client.busy" @click="lookup">查询消费账单</el-button>
+      <section v-if="client.merchant || client.admin" class="merchant-panel"><h4>商户消费账单</h4><p class="orders-note">查询并确认有权限管理的店铺账单。已结账可全额撤销，满足余额条件时也可部分退款。</p><el-input v-model="client.lookup" placeholder="输入完整消费账单号" aria-label="消费账单号" @keyup.enter="lookup"></el-input><el-button :disabled="client.busy" @click="lookup">查询消费账单</el-button>
       <details class="checkout-rules"><summary>优惠规则管理</summary><div class="checkout-form">
         <label>店铺编号<input v-model="ruleShop" aria-label="规则店铺编号"></label><el-button :loading="ruleBusy" @click="loadRules">读取规则</el-button>
         <article v-for="r in rules" :key="r.id" class="order-card"><strong>{{r.title}}</strong><p>{{r.scope}} · {{r.active ? '启用':'停用'}} · {{ruleText(r)}}</p><el-button v-if="r.scope==='MERCHANT'||client.admin" @click="editRule(r)">编辑规则</el-button></article>
@@ -214,18 +315,48 @@
         <p v-if="client.detail.state==='DRAFT'" class="orders-note">请出示账单号，由本店商户确认金额后再试算。</p>
         <template v-if="client.merchantDetail && client.detail.canConfirm"><label>确认消费总额（元）<input v-model="confirmTotal" inputmode="decimal"></label><label>确认不参与优惠金额（元）<input v-model="confirmExcluded" inputmode="decimal"></label><el-button :disabled="client.busy" @click="act('confirm')">确认 / 修改消费金额</el-button></template>
         <template v-if="!client.merchantDetail && client.detail.canQuote"><fieldset :disabled="client.busy"><legend>选择优惠</legend>
-          <label>已购代金券（整张核销，不找零）<select v-model="client.voucherId" @change="client.selectionChanged()"><option value="">不使用已购券</option><option v-for="v in client.options.vouchers" :key="v.id" :value="v.id" :disabled="v.eligible===false">{{v.title}} · 已付{{money(v.price)}} / 面值{{money(v.face)}} · 门槛{{money(v.threshold)}} {{v.disabledReason}}</option></select></label>
+          <div class="checkout-voucher-picker" role="group" aria-label="已购代金券">
+            <strong>已购代金券</strong><span class="checkout-voucher-count" aria-live="polite">已选 {{client.voucherIds.length}} / {{client.maxVouchers}} 张</span>
+            <p class="orders-note">可选同店已购券，每张整张核销、不找零。系统按门槛从高到低试算，每张按抵扣前余额校验；同门槛先用订单号较小的券。</p>
+            <p v-if="!client.options.vouchers.length" class="orders-note">暂无可选已购券，可直接试算其他优惠。</p>
+            <label v-for="v in client.options.vouchers" :key="v.id" class="checkout-voucher-choice" :class="{'is-selected':client.voucherIds.includes(v.id)}">
+              <input type="checkbox" :value="v.id" :checked="client.voucherIds.includes(v.id)" :disabled="client.voucherDisabled(v)" @change="client.toggleVoucher(v,$event.target.checked)">
+              <span><strong>{{v.title}}</strong><small>已付 {{money(v.price)}} / 面值 {{money(v.face)}} · 订单号 {{v.id}}</small><small>{{ruleText(v)}}<template v-if="v.disabledReason"> · {{v.disabledReason}}</template></small></span>
+            </label>
+          </div>
           <el-button v-if="client.options.hasMoreVouchers" :loading="client.voucherLoading" :disabled="client.busy || client.voucherLoading" @click="client.loadMoreVouchers()">加载更多已购券</el-button>
-          <p v-for="v in client.options.vouchers" :key="'info'+v.id" class="orders-note">{{v.title}}：{{v.eligible===false?v.disabledReason:'可选择'}}；{{ruleText(v)}}</p>
           <label><input type="checkbox" v-model="client.automatic" @change="client.selectionChanged()">免费门店促销和平台券自动择优；已购券由您明确选择</label>
           <template v-if="!client.automatic"><label>门店促销<select v-model="client.merchantId" @change="client.selectionChanged()"><option value="">不使用</option><option v-for="r in client.options.merchants" :key="r.id" :value="r.id" :disabled="r.eligible===false">{{r.title}} {{r.disabledReason}}</option></select></label><label>平台券<select v-model="client.platformId" @change="client.selectionChanged()"><option value="">不使用</option><option v-for="r in client.options.platforms" :key="r.id" :value="r.id" :disabled="r.eligible===false">{{r.title}} {{r.disabledReason}}</option></select></label></template>
           <p v-for="r in client.options.merchants.concat(client.options.platforms)" :key="r.id" class="orders-note">{{r.title}}：{{ruleText(r)}} {{r.disabledReason}}</p>
         </fieldset><el-button :loading="client.quoting" :disabled="client.busy" @click="client.quote()">服务端试算优惠</el-button></template>
         <dl v-if="calculation" class="checkout-breakdown"><dt>原消费</dt><dd>{{money(calculation.total)}}</dd><dt>不参与优惠</dt><dd>{{money(calculation.excluded)}}</dd><dt>可优惠基数</dt><dd>{{money(calculation.eligible)}}</dd><dt>门店促销优惠</dt><dd>−{{money(calculation.merchantDiscount)}}</dd><dt>代金券门槛基数</dt><dd>{{money(calculation.eligible-calculation.merchantDiscount)}}</dd><dt>代金券抵扣</dt><dd>−{{money(calculation.voucherDeduction)}}</dd><dt>券未用面值（不找零）</dt><dd>{{money(calculation.unusedVoucherValue)}}</dd><dt>平台券门槛基数</dt><dd>{{money(calculation.eligible-calculation.merchantDiscount-calculation.voucherDeduction)}}</dd><dt>平台优惠</dt><dd>−{{money(calculation.platformDiscount)}}</dd><dt>已付购券成本（不重复收费）</dt><dd>{{money(calculation.previousPaid)}}</dd><dt class="checkout-total">本次模拟补付</dt><dd class="checkout-total">{{money(calculation.payable)}}</dd><dt>累计现金成本</dt><dd>{{money(calculation.totalCash)}}</dd><dt>相对原消费现金节省（可能为负）</dt><dd>{{money(calculation.cashSaving)}}</dd></dl>
-        <p v-if="client.detail.quote">报价截止：{{time(client.detail.quote.expiresAt)}}；修改选择后须重新试算。</p>
-        <p v-if="client.detail.state==='REVERSED'" class="orders-note">已全额撤销，模拟退回本次补付款。购券款未退，面值不折现；恢复权益的原期限不延长，过期或已撤销权益不可用。以上保留原结算快照。</p>
+        <section v-if="voucherLines.length" class="checkout-voucher-lines" aria-label="已购代金券抵扣明细">
+          <h4>代金券抵扣明细（按实际抵扣顺序）</h4>
+          <ol><li v-for="v in voucherLines" :key="v.id" :data-voucher-id="v.id">
+            <strong>券订单号：{{v.id}}</strong>
+            <dl class="checkout-voucher-amounts"><dt>抵扣前余额</dt><dd>{{money(v.base)}}</dd><dt>使用门槛</dt><dd>{{money(v.threshold)}}</dd><dt>已付购券款</dt><dd>{{money(v.price)}}</dd><dt>面值</dt><dd>{{money(v.face)}}</dd><dt>本券抵扣</dt><dd>{{money(v.deduction)}}</dd><dt>未用面值（不找零）</dt><dd>{{money(v.unused)}}</dd></dl>
+          </li></ol>
+        </section>
+        <p v-if="client.detail.state==='CONFIRMED' && client.detail.quote">报价截止：{{time(client.detail.quote.expiresAt)}}；修改选择后须重新试算。</p>
+        <dl v-if="(client.detail.state==='PAID' || client.detail.state==='REVERSED') && (client.detail.partialRefunded != null || client.detail.reversal)" class="checkout-refund-summary checkout-breakdown" aria-label="模拟退款汇总">
+          <template v-if="client.detail.partialRefunded != null"><dt>累计模拟部分退款</dt><dd>{{money(client.detail.partialRefunded)}}</dd></template>
+          <template v-if="client.detail.refundable != null"><dt>剩余未退补付款</dt><dd>{{money(client.detail.refundable)}}</dd></template>
+          <template v-if="client.detail.reversal"><dt>全额撤销时补退</dt><dd>{{money(client.detail.reversal.refundAmount)}}</dd>
+          <dt v-if="client.detail.reversalReason">撤销原因</dt><dd v-if="client.detail.reversalReason" class="checkout-refund-reason">{{client.detail.reversalReason}}</dd></template>
+        </dl>
+        <p v-if="client.detail.state==='REVERSED'" class="orders-note">已全额撤销，模拟退回剩余未退补付款并恢复权益。购券款未退，面值不折现；原有效期不延长，过期或已撤销权益仍不可用。以上保留原结算快照。</p>
         <p class="orders-note">金额和可操作状态由服务器校验；零补付也需明确确认。网络超时请刷新原账单核对结果。</p>
         <el-button v-if="!client.merchantDetail && client.detail.canPay" :disabled="client.busy || client.quoting || !client.detail.quote" @click="act('pay')">确认模拟补付并核销</el-button><el-button v-if="!client.merchantDetail && client.detail.canCancel" :disabled="client.busy" @click="act('cancel')">取消消费账单</el-button>
+        <fieldset v-if="client.merchantDetail && (client.detail.canRefund || client.pendingRefund)" class="checkout-refund-form" :disabled="client.busy">
+          <legend>模拟部分退款</legend>
+          <p class="orders-note">仅退本次补付款，不恢复权益。退回全部剩余补付款请用全额撤销。</p>
+          <template v-if="client.detail.canRefund">
+            <label>部分退款金额（元）<input v-model="refundAmount" inputmode="decimal" aria-label="部分退款金额" :placeholder="'最高 '+money(client.detail.refundable-1)"></label>
+            <label>部分退款原因<input v-model="refundReason" maxlength="255" aria-label="部分退款原因"></label>
+          </template>
+          <p v-if="client.pendingRefund" class="orders-note" role="status">上次请求结果待确认：{{money(client.pendingRefund.amount)}} · {{client.pendingRefund.reason}}。保留原金额和原因重试不会重复退款。</p>
+          <el-button :disabled="client.busy" @click="act('refund')">{{client.detail.canRefund?'确认模拟部分退款':'重试原退款请求'}}</el-button>
+        </fieldset>
         <template v-if="client.merchantDetail && client.detail.canReverse"><label>全额撤销原因<input v-model="reason"></label><el-button :disabled="client.busy" @click="act('reverse')">全额撤销消费账单</el-button></template><el-button :disabled="client.busy || client.quoting" @click="openBill(client.detail.id,client.merchantDetail)">刷新账单详情</el-button>
       </div></el-dialog>
     </section>`

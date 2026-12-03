@@ -36,6 +36,7 @@ axios.interceptors.response.use(function (response) {
   if(!error.response) return Promise.reject("网络连接异常，请稍后重试");
   if(error.response.status >= 400 && error.response.status < 500
       && typeof error.response.data?.errorMsg === 'string') {
+    if (error.config?.keepBusinessStatus) return Promise.reject(error);
     return Promise.reject(error.response.data.errorMsg);
   }
   return Promise.reject("服务器异常");

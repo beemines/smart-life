@@ -91,7 +91,7 @@ public class CheckoutService {
     var calculation=calculate(row,input,now);ObjectNode quote=mapper.createObjectNode();
     quote.put("token",UUID.randomUUID().toString());quote.put("expiresAt",now.plusSeconds(120).toString());quote.put("amountVersion",n(row,"amount_version"));quote.put("epoch",epoch);
     quote.set("calculation",calculation(calculation));
-    ObjectNode selection=quote.putObject("selection");selection.put("automatic",false);putId(selection,"voucherId",calculation.voucherId());putId(selection,"merchantId",calculation.merchantId());putId(selection,"platformId",calculation.platformId());
+    writeSelection(quote,voucherIds(input),calculation);
     jdbc.update("UPDATE tb_checkout_bill SET quote_json=? WHERE id=?",json(quote),id);
     return view(read(id),false);
   }
@@ -102,8 +102,8 @@ public class CheckoutService {
     if("PAID".equals(row.get("state"))||"REVERSED".equals(row.get("state"))){require(settled!=null&&token.equals(settled.path("token").asText()),"报价不匹配");return view(row,false);}
     expire(row);require("CONFIRMED".equals(row.get("state")),"账单不可支付");
     JsonNode quote=parse(row.get("quote_json"));require(quote!=null&&token.equals(quote.path("token").asText()),"报价已失效，请重新试算");
-    JsonNode selection=quote.path("selection");Long voucher=optionalId(selection,"voucherId"),platform=optionalId(selection,"platformId");
-    if(voucher!=null)one("SELECT id FROM tb_voucher_order WHERE id=? FOR UPDATE",voucher);
+    JsonNode selection=quote.path("selection");var vouchers=voucherIds(selection);Long platform=optionalId(selection,"platformId");
+    for(long voucher:vouchers)one("SELECT id FROM tb_voucher_order WHERE id=? FOR UPDATE",voucher);
     if(platform!=null)one("SELECT id FROM tb_checkout_coupon WHERE id=? FOR UPDATE",platform);
     long epoch=rules.lockEpoch(n(row,"shop_id"));Instant now=clock();
     require(now.isBefore(Instant.parse(quote.path("expiresAt").asText()))&&now.isBefore(at(row,"pay_deadline")),"报价或账单已超时，请重新确认");
@@ -111,25 +111,51 @@ public class CheckoutService {
     var computed=calculate(row,selection,now);
     require(sameCalculation(mapper,computed,quote.path("calculation")),"优惠结果已变更，请重新试算");
     LocalDateTime time=LocalDateTime.ofInstant(now,ZoneOffset.UTC);
-    if(voucher!=null){
+    for(long voucher:vouchers){
       require(jdbc.update("UPDATE tb_voucher_order SET status=3,use_time=? WHERE id=? AND status=2",time,voucher)==1,"代金券已使用");
       jdbc.update("INSERT INTO tb_checkout_voucher_use(order_id,bill_id,used_at) VALUES (?,?,?)",voucher,id,time);
     }
     if(platform!=null)require(jdbc.update("UPDATE tb_checkout_coupon SET used_bill_id=? WHERE id=? AND used_bill_id IS NULL AND revoked=0",id,platform)==1,"平台券已使用或已撤销");
     ObjectNode snapshot=(ObjectNode)quote.deepCopy();snapshot.put("paidAt",now.toString());
+    snapshot.set("calculation",calculation(computed));writeSelection(snapshot,vouchers,computed);
     jdbc.update("UPDATE tb_checkout_bill SET state='PAID',settlement_json=?,paid_at=? WHERE id=?",json(snapshot),time,id);
     return view(read(id),false);
   }
 
+  public Map<String,Object> refund(long id,JsonNode input){
+    var row=bill(id,true);
+    require(input!=null&&input.isObject()&&input.size()==3,"仅接受退款金额、原因和请求键");
+    long amount=number(input,"amount"),actor=permission.currentUser();
+    String reason=text(input,"reason",255),key=key(input);
+    var previous=jdbc.queryForList("SELECT actor_user_id,amount,reason FROM tb_checkout_refund WHERE bill_id=? AND request_key=?",id,key);
+    if(!previous.isEmpty()){
+      var existing=previous.getFirst();
+      if(n(existing,"actor_user_id")!=actor||n(existing,"amount")!=amount||!reason.equals(existing.get("reason")))throw conflict("请求键已用于不同退款");
+      return view(row,true);
+    }
+    require("PAID".equals(row.get("state")),"仅已结算账单可部分退款");
+    require(amount>0&&amount<remaining(row,parse(row.get("settlement_json"))),"退款金额须大于零且小于剩余实付，退清请使用全额撤销");
+    // Holding the bill lock also serializes reversal and overlapping partial refunds.
+    jdbc.update("INSERT INTO tb_checkout_refund(bill_id,request_key,actor_user_id,amount,reason,created_at) VALUES (?,?,?,?,?,?)",id,key,actor,amount,reason,lifecycle.now());
+    jdbc.update("UPDATE tb_checkout_bill SET partial_refunded=partial_refunded+? WHERE id=?",amount,id);
+    return view(read(id),true);
+  }
+
   public Map<String,Object> reverse(long id,JsonNode input){
     var row=bill(id,true);
-    require(input!=null&&input.isObject()&&input.size()==1&&input.has("reason"),"仅支持全额撤销，不接受部分退款金额");
+    require(input!=null&&input.isObject()&&input.size()==1&&input.has("reason"),"全额撤销只接受原因，请使用部分退款接口提交金额");
     String reason=text(input,"reason",255);
     if("REVERSED".equals(row.get("state")))return view(row,true);
     require("PAID".equals(row.get("state")),"仅已结算账单可撤销");
-    JsonNode snapshot=parse(row.get("settlement_json")),selection=snapshot.path("selection");
-    Long voucher=optionalId(selection,"voucherId"),platform=optionalId(selection,"platformId");
-    if(voucher!=null){
+    JsonNode snapshot=parse(row.get("settlement_json"));
+    long refund=remaining(row,snapshot);
+    JsonNode selection=snapshot.path("selection");
+    if(!selection.isObject()||!selection.has("voucherIds")&&!selection.has("voucherId"))throw conflict("历史结算缺少优惠选择，需要核对");
+    var vouchers=voucherIds(selection);Long platform=optionalId(selection,"platformId");
+    // While the bill row is locked, no other settlement can change its voucher bindings.
+    var bound=jdbc.queryForList("SELECT order_id FROM tb_checkout_voucher_use WHERE bill_id=? ORDER BY order_id",Long.class,id);
+    if(!bound.equals(vouchers))throw conflict("结算快照与核销关联不一致，需要核对");
+    for(long voucher:vouchers){
       var order=one("SELECT id,status FROM tb_voucher_order WHERE id=? FOR UPDATE",voucher);
       var use=one("SELECT bill_id FROM tb_checkout_voucher_use WHERE order_id=?",voucher);
       require(n(order,"status")==3&&n(use,"bill_id")==id,"核销关联异常，需要核对");
@@ -137,22 +163,22 @@ public class CheckoutService {
     if(platform!=null){var coupon=one("SELECT used_bill_id FROM tb_checkout_coupon WHERE id=? FOR UPDATE",platform);require(coupon.get("used_bill_id")!=null&&n(coupon,"used_bill_id")==id,"平台券关联异常，需要核对");}
     // All rows locked before obtaining the authoritative action time.
     LocalDateTime now=lifecycle.now();
-    if(voucher!=null){jdbc.update("UPDATE tb_voucher_order SET status=2,use_time=NULL WHERE id=?",voucher);jdbc.update("DELETE FROM tb_checkout_voucher_use WHERE order_id=? AND bill_id=?",voucher,id);}
+    for(long voucher:vouchers){jdbc.update("UPDATE tb_voucher_order SET status=2,use_time=NULL WHERE id=?",voucher);jdbc.update("DELETE FROM tb_checkout_voucher_use WHERE order_id=? AND bill_id=?",voucher,id);}
     if(platform!=null)jdbc.update("UPDATE tb_checkout_coupon SET used_bill_id=NULL WHERE id=?",platform);
-    long refund=snapshot.path("calculation").path("payable").asLong();
-    var result=new LinkedHashMap<String,Object>();result.put("refundAmount",refund);result.put("voucherId",voucher==null?null:voucher.toString());result.put("platformId",platform==null?null:platform.toString());result.put("note","仅退本次模拟补付款；券期限不延长，原购券款不在此退款");
+    var result=new LinkedHashMap<String,Object>();result.put("refundAmount",refund);result.put("voucherId",vouchers.size()==1?vouchers.getFirst().toString():null);result.put("voucherIds",vouchers.stream().map(v->v.toString()).toList());result.put("platformId",platform==null?null:platform.toString());result.put("note","仅退尚未退回的模拟补付款；券期限不延长，原购券款不在此退款");
     jdbc.update("INSERT INTO tb_checkout_reversal(bill_id,actor_user_id,reason,refund_amount,result_json,created_at) VALUES (?,?,?,?,?,?)",id,permission.currentUser(),reason,refund,json(result),now);
     jdbc.update("UPDATE tb_checkout_bill SET state='REVERSED',reversed_at=? WHERE id=?",now,id);
     return view(read(id),true);
   }
 
   private CheckoutCalculator.Calculation calculate(Map<String,Object> row,JsonNode input,Instant now){
-    long shop=n(row,"shop_id"),user=n(row,"owner_user_id");Long voucher=optionalId(input,"voucherId"),merchant=optionalId(input,"merchantId"),platform=optionalId(input,"platformId");
-    CheckoutCalculator.PaidVoucher paid=null;if(voucher!=null)paid=paid(one(SELECT+" WHERE o.id=? AND o.user_id=? AND l.shop_id=?",voucher,user,shop),row,now);
+    long shop=n(row,"shop_id"),user=n(row,"owner_user_id");Long merchant=optionalId(input,"merchantId"),platform=optionalId(input,"platformId");
+    var paid=new ArrayList<CheckoutCalculator.PaidVoucher>();
+    for(long voucher:voucherIds(input))paid.add(paid(one(SELECT+" WHERE o.id=? AND o.user_id=? AND l.shop_id=?",voucher,user,shop),row,now));
     var merchants=rules.merchants(shop,now);var platforms=rules.coupons(shop,user,now);
     try{
-      if(flag(input,"automatic"))return CheckoutCalculator.best(n(row,"total"),n(row,"excluded"),merchants.stream().map(CheckoutRuleService::rule).toList(),paid,platforms.stream().map(CheckoutRuleService::rule).toList());
-      return CheckoutCalculator.calculate(n(row,"total"),n(row,"excluded"),find(merchants,merchant),paid,find(platforms,platform));
+      if(flag(input,"automatic"))return CheckoutCalculator.bestWithVouchers(n(row,"total"),n(row,"excluded"),merchants.stream().map(CheckoutRuleService::rule).toList(),paid,platforms.stream().map(CheckoutRuleService::rule).toList());
+      return CheckoutCalculator.calculateWithVouchers(n(row,"total"),n(row,"excluded"),find(merchants,merchant),paid,find(platforms,platform));
     }catch(IllegalArgumentException e){throw ApiException.badRequest(e.getMessage());}
   }
 
@@ -183,14 +209,39 @@ public class CheckoutService {
   private Map<String,Object> view(Map<String,Object> row,boolean merchant){
     boolean closed=expired(row),owner=permission.currentUser()==n(row,"owner_user_id"),confirmed="CONFIRMED".equals(row.get("state"))&&!closed;
     var out=new LinkedHashMap<String,Object>();out.put("id",row.get("id").toString());out.put("shopId",row.get("shop_id").toString());out.put("ownerUserId",row.get("owner_user_id").toString());out.put("shopName",row.get("shop_name"));out.put("state",closed?"CANCELLED":row.get("state"));out.put("total",n(row,"total"));out.put("excluded",n(row,"excluded"));out.put("amountVersion",n(row,"amount_version"));out.put("createdAt",iso(row,"created_at"));out.put("payDeadline",iso(row,"pay_deadline"));
-    JsonNode q=closed?null:parse(row.get("quote_json"));out.put("quote",q);out.put("settlement",parse(row.get("settlement_json")));
+    JsonNode q=closed?null:parse(row.get("quote_json")),settlement=parse(row.get("settlement_json"));out.put("quote",q);out.put("settlement",settlement);
     out.put("canConfirm",merchant&&!closed&&open(row));out.put("canQuote",owner&&confirmed);out.put("canPay",owner&&confirmed&&q!=null&&clock().isBefore(Instant.parse(q.path("expiresAt").asText())));out.put("canCancel",owner&&!closed&&open(row));out.put("canReverse",merchant&&"PAID".equals(row.get("state")));
+    long refundable="PAID".equals(row.get("state"))?remaining(row,settlement):0;
+    out.put("partialRefunded",n(row,"partial_refunded"));out.put("refundable",refundable);out.put("canRefund",merchant&&refundable>1);
     if("REVERSED".equals(row.get("state"))){var r=jdbc.queryForList("SELECT reason,refund_amount,created_at,result_json FROM tb_checkout_reversal WHERE bill_id=?",row.get("id"));if(!r.isEmpty()){out.put("reversal",parse(r.getFirst().get("result_json")));out.put("reversalReason",r.getFirst().get("reason"));}}
     return out;
   }
-  private ObjectNode calculation(CheckoutCalculator.Calculation c){ObjectNode n=mapper.valueToTree(c);putId(n,"merchantId",c.merchantId());putId(n,"voucherId",c.voucherId());putId(n,"platformId",c.platformId());return n;}
+  private static long remaining(Map<String,Object> row,JsonNode settlement){
+    var payable=settlement==null?null:settlement.path("calculation").path("payable");
+    long refunded=n(row,"partial_refunded");
+    if(payable==null||!payable.isIntegralNumber()||!payable.canConvertToLong()||refunded<0||payable.longValue()<refunded||payable.longValue()>n(row,"total"))
+      throw conflict("结算快照或退款金额异常，需要核对");
+    return payable.longValue()-refunded;
+  }
+  private static void writeSelection(ObjectNode snapshot,List<Long> vouchers,CheckoutCalculator.Calculation calculation){
+    ObjectNode selection=snapshot.putObject("selection");selection.put("automatic",false);
+    var selected=selection.putArray("voucherIds");vouchers.forEach(voucher->selected.add(voucher.toString()));
+    putId(selection,"merchantId",calculation.merchantId());putId(selection,"platformId",calculation.platformId());
+  }
+  private ObjectNode calculation(CheckoutCalculator.Calculation c){
+    ObjectNode n=mapper.valueToTree(c);putId(n,"merchantId",c.merchantId());putId(n,"voucherId",c.voucherId());putId(n,"platformId",c.platformId());
+    for(var line:n.withArray("voucherLines")){var object=(ObjectNode)line;putId(object,"id",object.get("id").longValue());}
+    return n;
+  }
   static boolean sameCalculation(ObjectMapper mapper,CheckoutCalculator.Calculation computed,JsonNode stored){
     // SQL JSON parsing may narrow 18000L to IntNode; compare typed monetary values, not node classes.
+    if(!stored.isObject())return false;
+    if(!stored.has("voucherLines")){
+      if(computed.voucherLines().size()>1)return false;
+      ObjectNode legacy=stored.deepCopy();
+      // v1 supported only zero/one voucher; keep checking all original monetary fields and IDs.
+      legacy.set("voucherLines",mapper.valueToTree(computed.voucherLines()));stored=legacy;
+    }
     return computed.equals(mapper.convertValue(stored,CheckoutCalculator.Calculation.class));
   }
   private static void putId(ObjectNode node,String key,Long id){if(id==null)node.putNull(key);else node.put(key,id.toString());}
