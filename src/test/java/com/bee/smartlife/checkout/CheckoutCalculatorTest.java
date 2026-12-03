@@ -24,7 +24,125 @@ class CheckoutCalculatorTest {
 
     @Test void paidVoucherShowsPriorCostAndCurrentPaymentSeparately() {
         assertEquals(new Calculation(18000, 2000, 16000, 0, 10000, 0, 0, 8000,
-                8000, 16000, 2000, null, 7L, null), calculate(18000, 2000, null, voucher(), null));
+                8000, 16000, 2000, null, 7L, null,
+                List.of(new VoucherLine(7, 16000, 0, 8000, 10000, 10000, 0))),
+                calculate(18000, 2000, null, voucher(), null));
+    }
+
+    @Test void threeVoucherBreakdownUsesThresholdThenIdRegardlessOfInputOrder() {
+        PaidVoucher high = new PaidVoucher(90, 4900, 6000, 12000, true, true);
+        PaidVoucher lowId = new PaidVoucher(30, 1800, 2500, 5000, true, true);
+        PaidVoucher highId = new PaidVoucher(50, 1100, 1800, 5000, true, true);
+        Calculation expected = new Calculation(18000, 2000, 16000, 2000, 10300, 0, 900,
+                4800, 7800, 12600, 5400, 1L, null, 2L,
+                List.of(new VoucherLine(90, 14000, 12000, 4900, 6000, 6000, 0),
+                        new VoucherLine(30, 8000, 5000, 1800, 2500, 2500, 0),
+                        new VoucherLine(50, 5500, 5000, 1100, 1800, 1800, 0)));
+
+        for (List<PaidVoucher> input : List.of(List.of(high, lowId, highId), List.of(high, highId, lowId),
+                List.of(lowId, high, highId), List.of(lowId, highId, high),
+                List.of(highId, high, lowId), List.of(highId, lowId, high))) {
+            assertEquals(expected, calculateWithVouchers(18000, 2000, reduction(1, 15000, 2000), input,
+                    reduction(2, 3700, 900)));
+        }
+    }
+
+    @Test void unusedFaceOnFinalVoucherDoesNotReduceExcludedAmountOrRefundPriorCost() {
+        PaidVoucher first = new PaidVoucher(2, 600, 800, 1500, true, true);
+        PaidVoucher last = new PaidVoucher(1, 800, 1000, 0, true, true);
+        Calculation result = calculateWithVouchers(2000, 300, null, List.of(last, first), null);
+        assertEquals(300, result.payable());
+        assertEquals(1400, result.previousPaid());
+        assertEquals(1700, result.totalCash());
+        assertEquals(300, result.cashSaving());
+        assertEquals(1700, result.voucherDeduction());
+        assertEquals(100, result.unusedVoucherValue());
+        assertEquals(new VoucherLine(1, 900, 0, 800, 1000, 900, 100), result.voucherLines().get(1));
+    }
+
+    @Test void secondVoucherThresholdUsesBalanceAfterFirstDeduction() {
+        PaidVoucher first = new PaidVoucher(1, 500, 800, 900, true, true);
+        PaidVoucher second = new PaidVoucher(2, 70, 100, 300, true, true);
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, List.of(second, first), null));
+        assertThrows(IllegalArgumentException.class,
+                () -> bestWithVouchers(1000, 0, List.of(), List.of(first, second), List.of()));
+    }
+
+    @Test void rejectsWholeSelectionWhenSecondVoucherWouldDeductZero() {
+        PaidVoucher first = new PaidVoucher(1, 800, 1000, 900, true, true);
+        PaidVoucher second = new PaidVoucher(2, 70, 100, 0, true, true);
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, List.of(first, second), null));
+        assertThrows(IllegalArgumentException.class,
+                () -> bestWithVouchers(1000, 0, List.of(), List.of(first, second), List.of()));
+    }
+
+    @Test void duplicateVoucherIdsAreRejectedEvenIfTheValuesDiffer() {
+        PaidVoucher first = new PaidVoucher(1, 50, 100, 0, true, true);
+        PaidVoucher second = new PaidVoucher(1, 70, 100, 0, true, true);
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, List.of(first, second), null));
+        assertThrows(IllegalArgumentException.class,
+                () -> bestWithVouchers(1000, 0, List.of(), List.of(first, second), List.of()));
+    }
+
+    @Test void rejectsMoreThanThreeVouchersWithoutDroppingAnySelection() {
+        List<PaidVoucher> four = List.of(new PaidVoucher(1, 10, 20, 0, true, true),
+                new PaidVoucher(2, 10, 20, 0, true, true), new PaidVoucher(3, 10, 20, 0, true, true),
+                new PaidVoucher(4, 10, 20, 0, true, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, four, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> bestWithVouchers(1000, 0, List.of(), four, List.of()));
+    }
+
+    @Test void rejectsMissingVoucherEntriesInsteadOfSilentlySkippingThem() {
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> bestWithVouchers(1000, 0, List.of(), null, List.of()));
+        List<PaidVoucher> selection = new ArrayList<>();
+        selection.add(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, selection, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> bestWithVouchers(1000, 0, List.of(), selection, List.of()));
+    }
+
+    @Test void priorCostsAreAddedWithOverflowChecking() {
+        PaidVoucher first = new PaidVoucher(1, 1, 50, 0, true, true);
+        PaidVoucher second = new PaidVoucher(2, Long.MAX_VALUE, 50, 0, true, true);
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(100, 0, null, List.of(first, second), null));
+    }
+
+    @Test void freeRulesRequireEveryVoucherToAllowStacking() {
+        PaidVoucher first = new PaidVoucher(1, 50, 100, 0, true, true);
+        PaidVoucher second = new PaidVoucher(2, 50, 100, 0, false, false);
+        List<PaidVoucher> vouchers = List.of(first, second);
+        Rule merchant = reduction(1, 0, 10), platform = reduction(2, 0, 10);
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, merchant, vouchers, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> calculateWithVouchers(1000, 0, null, vouchers, platform));
+        Calculation result = bestWithVouchers(1000, 0, List.of(merchant), vouchers, List.of(platform));
+        assertNull(result.merchantId());
+        assertNull(result.platformId());
+        assertEquals(800, result.payable());
+    }
+
+    @Test void bestPicksFreeOffersWithoutChangingWhichVouchersAreSpent() {
+        PaidVoucher high = new PaidVoucher(90, 200, 300, 900, true, true);
+        PaidVoucher low = new PaidVoucher(10, 100, 200, 500, true, true);
+        List<Rule> merchants = List.of(reduction(2, 0, 250), reduction(1, 0, 50));
+        List<Rule> platforms = List.of(reduction(12, 501, 300), reduction(11, 450, 70));
+        Calculation result = bestWithVouchers(1000, 0, merchants, List.of(low, high), platforms);
+        assertEquals(1L, result.merchantId());
+        assertEquals(11L, result.platformId());
+        assertEquals(List.of(new VoucherLine(90, 950, 900, 200, 300, 300, 0),
+                new VoucherLine(10, 650, 500, 100, 200, 200, 0)), result.voucherLines());
+        assertEquals(380, result.payable());
     }
 
     @Test void merchantDiscountAppliesOnlyToEligibleAmountBeforeVoucher() {

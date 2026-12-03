@@ -3,10 +3,17 @@ package com.bee.smartlife.checkout;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Integer-cent arithmetic; callers validate ownership, state and time against their database clock. */
 public final class CheckoutCalculator {
+    static final int MAX_VOUCHERS = 3;
+
+    private static final Comparator<PaidVoucher> VOUCHER_ORDER = Comparator
+            .comparingLong(PaidVoucher::threshold).reversed().thenComparingLong(PaidVoucher::id);
+
     private CheckoutCalculator() { }
 
     public record Rule(long id, String kind, long threshold, long reduction, int payableBps,
@@ -16,39 +23,60 @@ public final class CheckoutCalculator {
     public record PaidVoucher(long id, long price, long face, long threshold,
                               boolean stackMerchant, boolean stackPlatform) { }
 
+    public record VoucherLine(long id, long base, long threshold, long price, long face,
+                              long deduction, long unused) { }
+
     public record Calculation(long total, long excluded, long eligible, long merchantDiscount,
                               long voucherDeduction, long unusedVoucherValue, long platformDiscount,
                               long payable, long previousPaid, long totalCash, long cashSaving,
-                              Long merchantId, Long voucherId, Long platformId) { }
+                              Long merchantId, Long voucherId, Long platformId, List<VoucherLine> voucherLines) {
+        public Calculation {
+            voucherLines = List.copyOf(voucherLines);
+        }
+    }
 
     public static Calculation calculate(long total, long excluded, Rule merchant,
                                         PaidVoucher voucher, Rule platform) {
+        return calculateWithVouchers(total, excluded, merchant, singleVoucher(voucher), platform);
+    }
+
+    public static Calculation calculateWithVouchers(long total, long excluded, Rule merchant,
+                                                    List<PaidVoucher> vouchers, Rule platform) {
         validateAmounts(total, excluded);
+        return calculateOrdered(total, excluded, merchant, orderedVouchers(vouchers), platform);
+    }
+
+    private static Calculation calculateOrdered(long total, long excluded, Rule merchant,
+                                                List<PaidVoucher> vouchers, Rule platform) {
         validateRule(merchant);
         validateRule(platform);
-        validateVoucher(voucher);
-        if (merchant != null && voucher != null && (!merchant.stackVoucher() || !voucher.stackMerchant()))
+        if (merchant != null && vouchers.stream().anyMatch(v -> !merchant.stackVoucher() || !v.stackMerchant()))
             throw new IllegalArgumentException("门店优惠与代金券不允许叠加");
         if (merchant != null && platform != null && (!merchant.stackPlatform() || !platform.stackMerchant()))
             throw new IllegalArgumentException("门店优惠与平台券不允许叠加");
-        if (voucher != null && platform != null && (!voucher.stackPlatform() || !platform.stackVoucher()))
+        if (platform != null && vouchers.stream().anyMatch(v -> !v.stackPlatform() || !platform.stackVoucher()))
             throw new IllegalArgumentException("代金券与平台券不允许叠加");
         try {
             long eligible = Math.subtractExact(total, excluded);
             long merchantDiscount = discount(merchant, eligible);
             long afterMerchant = Math.subtractExact(eligible, merchantDiscount);
-            long deduction = 0;
+            long afterVoucher = afterMerchant;
             long previousPaid = 0;
             long unusedValue = 0;
-            if (voucher != null) {
-                if (afterMerchant < voucher.threshold())
+            List<VoucherLine> lines = new ArrayList<>(vouchers.size());
+            for (PaidVoucher voucher : vouchers) {
+                if (afterVoucher < voucher.threshold())
                     throw new IllegalArgumentException("未达到代金券最低消费门槛");
-                deduction = Math.min(afterMerchant, voucher.face());
+                long deduction = Math.min(afterVoucher, voucher.face());
                 if (deduction == 0) throw new IllegalArgumentException("代金券本次抵扣为零");
-                previousPaid = voucher.price();
-                unusedValue = Math.subtractExact(voucher.face(), deduction);
+                long unused = Math.subtractExact(voucher.face(), deduction);
+                lines.add(new VoucherLine(voucher.id(), afterVoucher, voucher.threshold(), voucher.price(),
+                        voucher.face(), deduction, unused));
+                afterVoucher = Math.subtractExact(afterVoucher, deduction);
+                previousPaid = Math.addExact(previousPaid, voucher.price());
+                unusedValue = Math.addExact(unusedValue, unused);
             }
-            long afterVoucher = Math.subtractExact(afterMerchant, deduction);
+            long voucherDeduction = Math.subtractExact(afterMerchant, afterVoucher);
             long platformDiscount = discount(platform, afterVoucher);
             if (platform != null) {
                 // Excluded consumption already contributes to the required one-cent payment.
@@ -58,20 +86,25 @@ public final class CheckoutCalculator {
             }
             long payable = Math.addExact(excluded, Math.subtractExact(afterVoucher, platformDiscount));
             long totalCash = Math.addExact(previousPaid, payable);
-            return new Calculation(total, excluded, eligible, merchantDiscount, deduction, unusedValue,
+            return new Calculation(total, excluded, eligible, merchantDiscount, voucherDeduction, unusedValue,
                     platformDiscount, payable, previousPaid, totalCash, Math.subtractExact(total, totalCash),
-                    merchant == null ? null : merchant.id(), voucher == null ? null : voucher.id(),
-                    platform == null ? null : platform.id());
+                    merchant == null ? null : merchant.id(), lines.size() == 1 ? lines.getFirst().id() : null,
+                    platform == null ? null : platform.id(), lines);
         } catch (ArithmeticException overflow) {
             throw new IllegalArgumentException("金额计算溢出", overflow);
         }
     }
 
-    /** Enumerates at most 21 * 21 free combinations while keeping the customer's voucher fixed. */
     public static Calculation best(long total, long excluded, List<Rule> merchants,
                                    PaidVoucher voucher, List<Rule> platforms) {
+        return bestWithVouchers(total, excluded, merchants, singleVoucher(voucher), platforms);
+    }
+
+    /** Enumerates at most 21 * 21 free combinations while keeping the customer's vouchers fixed. */
+    public static Calculation bestWithVouchers(long total, long excluded, List<Rule> merchants,
+                                               List<PaidVoucher> vouchers, List<Rule> platforms) {
         validateAmounts(total, excluded);
-        validateVoucher(voucher);
+        List<PaidVoucher> ordered = orderedVouchers(vouchers);
         List<Rule> merchantChoices = choices(merchants);
         List<Rule> platformChoices = choices(platforms);
         Candidate winner = null;
@@ -79,7 +112,7 @@ public final class CheckoutCalculator {
             for (Rule platform : platformChoices) {
                 Calculation calculation;
                 try {
-                    calculation = calculate(total, excluded, merchant, voucher, platform);
+                    calculation = calculateOrdered(total, excluded, merchant, ordered, platform);
                 } catch (IllegalArgumentException unavailable) {
                     continue;
                 }
@@ -109,9 +142,22 @@ public final class CheckoutCalculator {
         } else throw new IllegalArgumentException("未知优惠类型");
     }
 
-    private static void validateVoucher(PaidVoucher voucher) {
-        if (voucher != null && (voucher.price() < 0 || voucher.face() <= 0 || voucher.threshold() < 0))
-            throw new IllegalArgumentException("代金券金额或门槛无效");
+    private static List<PaidVoucher> singleVoucher(PaidVoucher voucher) {
+        return voucher == null ? List.of() : List.of(voucher);
+    }
+
+    private static List<PaidVoucher> orderedVouchers(List<PaidVoucher> vouchers) {
+        if (vouchers == null || vouchers.size() > MAX_VOUCHERS)
+            throw new IllegalArgumentException("代金券列表无效或超过3张");
+        List<PaidVoucher> ordered = new ArrayList<>(vouchers);
+        Set<Long> ids = new HashSet<>();
+        for (PaidVoucher voucher : ordered) {
+            if (voucher == null || voucher.price() < 0 || voucher.face() <= 0 || voucher.threshold() < 0)
+                throw new IllegalArgumentException("代金券金额或门槛无效");
+            if (!ids.add(voucher.id())) throw new IllegalArgumentException("代金券不能重复选择");
+        }
+        ordered.sort(VOUCHER_ORDER);
+        return ordered;
     }
 
     private static long discount(Rule rule, long base) {

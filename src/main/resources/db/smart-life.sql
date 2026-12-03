@@ -345,6 +345,7 @@ CREATE TABLE IF NOT EXISTS tb_checkout_bill (
  state VARCHAR(16) NOT NULL DEFAULT 'DRAFT', confirmed_by BIGINT NULL,
  created_at DATETIME(6) NOT NULL, confirmed_at DATETIME(6) NULL, pay_deadline DATETIME(6) NULL,
  quote_json JSON NULL, settlement_json JSON NULL, paid_at DATETIME(6) NULL, reversed_at DATETIME(6) NULL,
+ partial_refunded BIGINT NOT NULL DEFAULT 0,
  UNIQUE KEY uk_checkout_request(owner_user_id,request_key),
  KEY idx_checkout_owner_time(owner_user_id,created_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -371,7 +372,14 @@ CREATE TABLE IF NOT EXISTS tb_checkout_coupon (
 
 CREATE TABLE IF NOT EXISTS tb_checkout_voucher_use (
  order_id BIGINT NOT NULL PRIMARY KEY, bill_id BIGINT NOT NULL,
- used_at DATETIME(6) NOT NULL, UNIQUE KEY uk_checkout_bill_voucher(bill_id)
+ used_at DATETIME(6) NOT NULL, KEY idx_checkout_bill_voucher(bill_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS tb_checkout_refund (
+ bill_id BIGINT NOT NULL, request_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ actor_user_id BIGINT NOT NULL, amount BIGINT NOT NULL,
+ reason VARCHAR(255) NOT NULL, created_at DATETIME(6) NOT NULL,
+ PRIMARY KEY(bill_id,request_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS tb_checkout_reversal (

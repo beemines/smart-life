@@ -3,6 +3,7 @@ package com.bee.smartlife;
 import static org.assertj.core.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -29,9 +30,11 @@ class CheckoutIT {
  long user,merchant,shop; String token,merchantToken;
  final List<String> tokens=new ArrayList<>();
  @BeforeAll void migration() throws Exception {
-   var script=new ClassPathResource("db/migrations/2026-11-15-checkout.sql");
-   if(script.exists())try(var c=jdbc.getDataSource().getConnection()){
-     ScriptUtils.executeSqlScript(c,script); ScriptUtils.executeSqlScript(c,script);
+   try(var c=jdbc.getDataSource().getConnection()){
+     for(String file:List.of("2026-11-15-checkout.sql","2026-12-03-checkout-followup.sql")){
+       var script=new ClassPathResource("db/migrations/"+file);
+       if(script.exists()){ScriptUtils.executeSqlScript(c,script); ScriptUtils.executeSqlScript(c,script);}
+     }
    }
  }
  @BeforeEach void fixture(){
@@ -44,6 +47,7 @@ class CheckoutIT {
  String session(long id){String t=UUID.randomUUID().toString();tokens.add(t);redis.opsForHash().putAll("login:token:"+t,Map.of("id",Long.toString(id),"nickName","synthetic checkout"));return t;}
  @AfterEach void cleanup(){
    if(table("tb_checkout_bill")){
+     if(table("tb_checkout_refund"))jdbc.update("DELETE r FROM tb_checkout_refund r JOIN tb_checkout_bill b ON b.id=r.bill_id WHERE b.shop_id=?",shop);
      jdbc.update("DELETE r FROM tb_checkout_reversal r JOIN tb_checkout_bill b ON b.id=r.bill_id WHERE b.shop_id=?",shop);
      jdbc.update("DELETE u FROM tb_checkout_voucher_use u JOIN tb_checkout_bill b ON b.id=u.bill_id WHERE b.shop_id=?",shop);
      jdbc.update("DELETE FROM tb_checkout_bill WHERE shop_id=?",shop);
@@ -173,5 +177,88 @@ class CheckoutIT {
    assertThat(second.path("hasMoreVouchers").asBoolean()).isFalse();
    var q=ok(token,HttpMethod.POST,"/bills/"+bill+"/quote",Map.of("voucherId",Long.toString(older))).path("quote");
    assertThat(q.path("calculation").path("payable").asLong()).isEqualTo(8000);
+ }
+
+ @Test void twoVouchersAreBoundTogetherAndOnlyRemainingCashIsReversed(){
+   String earlier=Long.toString(voucher(true)),later=Long.toString(voucher(true)),id=confirmed();
+   ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/confirm",Map.of("total",30000,"excluded",2000));
+   String quotePath="/bills/"+id+"/quote",refundPath="/merchant/bills/"+id+"/refund";
+   for(var invalid:List.of(Map.of("voucherIds",List.of(earlier,earlier)),Map.of("voucherIds",List.of(earlier,later,"100","101")),Map.of("voucherId",earlier,"voucherIds",List.of(later))))
+     assertThat(request(token,HttpMethod.POST,quotePath,invalid).getStatusCode().value()).isEqualTo(400);
+   var q=ok(token,HttpMethod.POST,quotePath,Map.of("voucherIds",List.of(later,earlier),"automatic",true)).path("quote");
+   var calculation=q.path("calculation");
+   assertThat(calculation.path("voucherLines").size()).isEqualTo(2);
+   assertThat(calculation.path("voucherLines").get(0).path("id").asText()).isEqualTo(earlier);
+   assertThat(calculation.path("payable").asLong()).isEqualTo(10000);
+   assertThat(calculation.path("previousPaid").asLong()).isEqualTo(16000);
+   var payment=Map.of("token",q.path("token").asText());
+   ok(token,HttpMethod.POST,"/bills/"+id+"/pay",payment);
+   ok(token,HttpMethod.POST,"/bills/"+id+"/pay",payment);
+   assertThat(jdbc.queryForList("SELECT order_id FROM tb_checkout_voucher_use WHERE bill_id=? ORDER BY order_id",Long.class,id)).containsExactly(Long.parseLong(earlier),Long.parseLong(later));
+   var refund=Map.of("amount",2500,"reason","服务差额","requestKey","refund-001");
+   assertThat(request(token,HttpMethod.POST,refundPath,refund).getStatusCode().value()).isEqualTo(404);
+   var partial=ok(merchantToken,HttpMethod.POST,refundPath,refund);
+   assertThat(partial.path("state").asText()).isEqualTo("PAID");
+   assertThat(partial.path("partialRefunded").asLong()).isEqualTo(2500);
+   assertThat(partial.path("refundable").asLong()).isEqualTo(7500);
+   assertThat(partial.path("settlement").path("calculation")).isEqualTo(calculation);
+   assertThat(jdbc.queryForList("SELECT status FROM tb_voucher_order WHERE id IN (?,?)",Integer.class,earlier,later)).containsExactly(3,3);
+   assertThat(ok(merchantToken,HttpMethod.POST,refundPath,refund).path("partialRefunded").asLong()).isEqualTo(2500);
+   assertThat(request(merchantToken,HttpMethod.POST,refundPath,Map.of("amount",2501,"reason","服务差额","requestKey","refund-001")).getStatusCode().value()).isEqualTo(409);
+   assertThat(request(merchantToken,HttpMethod.POST,refundPath,Map.of("amount",7500,"reason","超额","requestKey","refund-002")).getStatusCode().value()).isEqualTo(400);
+   var reversed=ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/reverse",Map.of("reason","整单撤销"));
+   assertThat(reversed.path("reversal").path("refundAmount").asLong()).isEqualTo(7500);
+   assertThat(reversed.path("refundable").asLong()).isZero();
+   assertThat(ok(merchantToken,HttpMethod.POST,refundPath,refund).path("state").asText()).isEqualTo("REVERSED");
+   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_checkout_refund WHERE bill_id=?",Integer.class,id)).isEqualTo(1);
+   assertThat(jdbc.queryForList("SELECT status FROM tb_voucher_order WHERE id IN (?,?)",Integer.class,earlier,later)).containsExactly(2,2);
+   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_checkout_voucher_use WHERE bill_id=?",Integer.class,id)).isZero();
+ }
+
+ @Test void oldSingleVoucherQuoteCanPayAndReverseAfterUpgrade(){
+   String order=Long.toString(voucher(true)),id=confirmed();
+   String q=ok(token,HttpMethod.POST,"/bills/"+id+"/quote",Map.of("voucherId",order)).path("quote").path("token").asText();
+   jdbc.update("UPDATE tb_checkout_bill SET quote_json=JSON_SET(JSON_REMOVE(quote_json,'$.selection.voucherIds','$.calculation.voucherLines'),'$.selection.voucherId',?) WHERE id=?",order,id);
+   var paid=ok(token,HttpMethod.POST,"/bills/"+id+"/pay",Map.of("token",q));
+   assertThat(paid.path("state").asText()).isEqualTo("PAID");
+   assertThat(paid.at("/settlement/selection/voucherIds/0").asText()).isEqualTo(order);
+   assertThat(paid.at("/settlement/calculation/voucherLines/0/id").asText()).isEqualTo(order);
+   // Also exercise reversal of a previously settled v1 row, not only an upgraded settlement.
+   jdbc.update("UPDATE tb_checkout_bill SET settlement_json=JSON_SET(JSON_REMOVE(settlement_json,'$.selection.voucherIds','$.calculation.voucherLines'),'$.selection.voucherId',?) WHERE id=?",order,id);
+   assertThat(ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/reverse",Map.of("reason","旧单撤销")).path("reversal").path("refundAmount").asLong()).isEqualTo(8000);
+   assertThat(jdbc.queryForObject("SELECT status FROM tb_voucher_order WHERE id=?",Integer.class,order)).isEqualTo(2);
+ }
+
+ @Test void concurrentPartialRefundsCannotOverdrawBill() throws Exception {
+   String order=Long.toString(voucher(true)),id=confirmed();
+   String q=ok(token,HttpMethod.POST,"/bills/"+id+"/quote",Map.of("voucherId",order)).path("quote").path("token").asText();
+   ok(token,HttpMethod.POST,"/bills/"+id+"/pay",Map.of("token",q));
+   String path="/merchant/bills/"+id+"/refund";
+   var gate=new CountDownLatch(1);
+   try(var pool=Executors.newFixedThreadPool(2)){
+     var a=pool.submit(()->{gate.await();return request(merchantToken,HttpMethod.POST,path,Map.of("amount",5000,"reason","first","requestKey","refund-100")).getStatusCode().value();});
+     var b=pool.submit(()->{gate.await();return request(merchantToken,HttpMethod.POST,path,Map.of("amount",5000,"reason","second","requestKey","refund-101")).getStatusCode().value();});
+     gate.countDown();
+     assertThat(List.of(a.get(10,TimeUnit.SECONDS),b.get(10,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,400);
+   }
+   assertThat(jdbc.queryForObject("SELECT SUM(amount) FROM tb_checkout_refund WHERE bill_id=?",Long.class,id)).isEqualTo(5000);
+   assertThat(ok(merchantToken,HttpMethod.GET,"/merchant/bills/"+id,null).path("refundable").asLong()).isEqualTo(3000);
+ }
+
+ @Test void incompleteSettlementCannotReverseCashOrOrphanAnUnlistedVoucher(){
+   String a=Long.toString(voucher(true)),b=Long.toString(voucher(true)),id=confirmed();
+   ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/confirm",Map.of("total",30000,"excluded",2000));
+   String quote=ok(token,HttpMethod.POST,"/bills/"+id+"/quote",Map.of("voucherIds",List.of(a,b))).path("quote").path("token").asText();
+   ok(token,HttpMethod.POST,"/bills/"+id+"/pay",Map.of("token",quote));
+   ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/refund",Map.of("amount",2500,"reason","服务差额","requestKey","refund-bad"));
+   String snapshot=jdbc.queryForObject("SELECT settlement_json FROM tb_checkout_bill WHERE id=?",String.class,id);
+   String reversalPath="/merchant/bills/"+id+"/reverse";
+   jdbc.update("UPDATE tb_checkout_bill SET settlement_json=JSON_REMOVE(settlement_json,'$.calculation.payable') WHERE id=?",id);
+   assertThat(request(merchantToken,HttpMethod.POST,reversalPath,Map.of("reason","核对")).getStatusCode().value()).isEqualTo(409);
+   jdbc.update("UPDATE tb_checkout_bill SET settlement_json=JSON_REMOVE(?, '$.selection.voucherIds[1]') WHERE id=?",snapshot,id);
+   assertThat(request(merchantToken,HttpMethod.POST,reversalPath,Map.of("reason","核对")).getStatusCode().value()).isEqualTo(409);
+   assertThat(jdbc.queryForObject("SELECT state FROM tb_checkout_bill WHERE id=?",String.class,id)).isEqualTo("PAID");
+   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_checkout_reversal WHERE bill_id=?",Integer.class,id)).isZero();
+   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_checkout_voucher_use WHERE bill_id=?",Integer.class,id)).isEqualTo(2);
  }
 }

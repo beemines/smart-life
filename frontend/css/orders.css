@@ -26,6 +26,20 @@
 .checkout-form .el-button{margin:5px 5px 5px 0;white-space:normal;height:auto;min-height:32px}
 .checkout-breakdown{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px 12px;background:#faf8f5;padding:16px;border-radius:7px;margin:18px 0;font-size:14px}
 .checkout-breakdown dt,.checkout-breakdown dd{margin:0}.checkout-breakdown dd{text-align:right;white-space:nowrap}.checkout-total{font-size:17px;font-weight:700;color:#c44820;border-top:1px solid #e7d7cf;padding-top:10px}
+.checkout-voucher-picker{margin:6px 0 12px}
+.checkout-voucher-count{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:12px;background:#fcf0e9;color:#9a3b1d;font-size:12px;font-weight:600}
+.checkout-form .checkout-voucher-choice{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:9px;margin:6px 0;padding:8px 10px;background:#fff;border:1px solid #ddd;border-radius:6px;cursor:pointer}
+.checkout-voucher-choice input[type=checkbox]{margin:4px 0 0;accent-color:#aa431f}
+.checkout-voucher-choice small{display:block;color:#606266;font-size:12px}
+.checkout-voucher-choice.is-selected{background:#fff4ed;border-color:#c86e4b}
+.checkout-voucher-lines h4{margin:14px 0 8px}
+.checkout-voucher-lines ol{margin:0;padding-left:24px}
+.checkout-voucher-lines li{margin-bottom:8px;padding:8px 10px;border:1px solid #e5ded8;border-radius:6px}
+.checkout-voucher-amounts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin:4px 0 0;font-size:12px}
+.checkout-voucher-amounts dd{margin:0;white-space:nowrap;text-align:right}
+.checkout-refund-summary .checkout-refund-reason{max-width:200px;white-space:normal;overflow-wrap:anywhere}
+.checkout-form .checkout-refund-form{margin:16px 0 8px}
+.checkout-confirm-dialog.el-message-box{max-width:calc(100vw - 24px)}
 .checkout-rules{margin:18px 0;padding:10px 0;border-top:1px solid #ddd}.checkout-rules summary{font-weight:600;cursor:pointer}
 .checkout-panel h3{margin:6px 0}.checkout-panel .orders-toolbar{margin-top:8px}.checkout-panel{padding-bottom:12px}
 @media(max-width:480px){.checkout-breakdown{padding:12px;gap:8px;font-size:12px}.checkout-total{font-size:15px}.checkout-form .el-button{max-width:100%}}
