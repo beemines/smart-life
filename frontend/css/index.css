@@ -1,92 +1,428 @@
-/*搜索框*/
-.search-bar{
-    background-color: #ff6633;
-    color: white;
+.home-page {
     display: flex;
-    justify-content: space-around;
-    height: 7%;
-    align-items: center;
-    padding: 0 8px;
+    flex-direction: column;
+    background: #f5f5f5;
 }
-.header-icon{
-    /*width: 2%;*/
-    font-size: 14px;
-}
-.search-input{
-    width: 70%;
-}
-.type-list {
-    height: 25%;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-around;
-    box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.3);
-}
-.type-box{
-    width: 17%;
-    text-align: center;
-}
-.type-box img {
-    width: 100%;
-}
-.type-text{
-    color: #111;
-    font-size: 10px;
-    margin-top: -8px;
-    margin-bottom: 10px;
+.home-page .foot {
+    position: relative;
+    flex-shrink: 0;
 }
 
-/*达人探店列表*/
-.blog-list {
-    background-color: #eee;
-    width: 100%;
+/* 大众点评风格白底通透顶栏与橙边胶囊搜索框 */
+.search-bar {
+    background-color: #fff;
+    color: #222;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-around;
-    height: 60%;
+    gap: 8px;
+    min-height: 50px;
+    flex-shrink: 0;
+    align-items: center;
+    padding: 6px 10px;
+    box-sizing: border-box;
+    border-bottom: 1px solid #f2efec;
+    z-index: 20;
+}
+.city-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+    color: #222;
+    padding: 0 2px;
+}
+.city-btn i {
+    font-size: 11px;
+    color: #666;
+}
+.search-input {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 2px 3px 2px 10px;
+    background: #fff;
+    border: 1.5px solid #ff6633;
+    border-radius: 999px;
+    box-sizing: border-box;
+}
+.search-prefix-icon {
+    color: #999;
+    font-size: 14px;
+    flex: 0 0 auto;
+}
+.search-field {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 13px;
+    color: #222;
+}
+.search-field::placeholder {
+    color: #9b9b9b;
+}
+.search-action {
+    flex-shrink: 0;
+    color: #fff;
+    background: linear-gradient(90deg, #ff7a3d, #ff5522);
+    border: 0;
+    border-radius: 999px;
+    height: 26px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.sign-badge-btn {
+    flex-shrink: 0;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 10px;
+    background: #fff3ec;
+    color: #e64e1b;
+    cursor: pointer;
+    line-height: 1.1;
+}
+.sign-badge-btn i {
+    font-size: 15px;
+}
+.sign-badge-btn span {
+    font-size: 10px;
+    font-weight: 600;
+    margin-top: 1px;
+}
+.sign-badge-btn.is-signed {
+    background: #eef8f1;
+    color: #26734d;
+}
+.header-icon {
+    display: grid;
+    place-items: center;
+    color: #444;
+    font-size: 18px;
+    min-width: 28px;
+    min-height: 32px;
+    text-decoration: none;
+    flex-shrink: 0;
+}
+
+/* 主滚动容器（金刚区 + 瓷片区 + 吸顶频道条 + 双列瀑布流一体流畅滚动） */
+.blog-list {
+    background: #f5f5f5;
+    min-height: 0;
+    flex: 1;
     overflow-y: auto;
 }
-.blog-box{
-    width: 48%;
-    background-color: #fff;
-    margin: 5px 0;
-    box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.1);
-    border-radius: 3px;
+
+/* 5x2 金刚区分类 */
+.type-list {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    flex-shrink: 0;
+    overflow-y: auto;
+    gap: 4px 2px;
+    padding: 10px 8px 8px;
+    background: #fff;
 }
-.blog-img img{
+.type-box {
+    background: transparent;
+    border: 0;
+    padding: 4px 2px;
+    cursor: pointer;
+    border-radius: 8px;
+}
+.type-box:focus-visible, .type-box:hover {
+    background: #fff5f0;
+}
+.type-view {
+    display: grid;
+    place-items: center;
+    height: 40px;
+}
+.type-view img {
+    width: 38px;
+    height: 38px;
+    object-fit: contain;
+}
+.category-fallback {
+    color: #bd4b26;
+    font-size: 24px;
+}
+.type-text {
+    display: block;
+    color: #222;
+    font-size: 11px;
+    margin-top: 3px;
+    white-space: nowrap;
+}
+
+/* 4 格高频业务瓷片区（秒杀 / 买单 / 榜单 / 签到） */
+.promo-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 4px 10px 10px;
+    background: #fff;
+}
+.promo-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 68px;
+    padding: 8px 8px 7px;
+    border: 1px solid #f2ebe6;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #ffffff 0%, #fcfaf8 100%);
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+}
+.promo-tile:hover {
+    border-color: #ffd3c2;
+    background: #fffaf7;
+}
+.promo-tile strong {
+    font-size: 13px;
+    color: #222;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.promo-tile small {
+    font-size: 10px;
+    color: #888;
+    margin-top: 2px;
+    line-height: 1.2;
+}
+.promo-tile-badge {
+    align-self: flex-end;
+    margin-top: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    color: #fff;
+}
+.promo-tile-badge--seckill { background: linear-gradient(135deg, #ff6b3d, #e83b24); }
+.promo-tile-badge--checkout { background: linear-gradient(135deg, #ff9a3c, #ff6a1a); }
+.promo-tile-badge--rank { background: linear-gradient(135deg, #f5b63b, #e88915); }
+.promo-tile-badge--sign { background: linear-gradient(135deg, #ff7058, #e64340); }
+
+/* 吸顶内容频道切换条（推荐 / 关注） */
+.feed-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 8px 14px 6px;
+    background: #f5f5f5;
+}
+.feed-tab {
+    position: relative;
+    border: 0;
+    background: transparent;
+    padding: 4px 0 6px;
+    font-size: 14px;
+    color: #666;
+    font-weight: 500;
+    cursor: pointer;
+}
+.feed-tab.is-active {
+    color: #111;
+    font-size: 16px;
+    font-weight: 700;
+}
+.feed-tab.is-active::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    bottom: 0;
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ff6633, #ffaa77);
+}
+.feed-hint {
+    margin-left: auto;
+    font-size: 11px;
+    color: #999;
+}
+
+/* 3:4 竖图大众点评风双列瀑布流 */
+.home-feed-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 4px 8px 14px;
+    gap: 8px;
+}
+.blog-box {
+    min-width: 0;
+    background: #fff;
+    border: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.04);
+}
+.blog-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+}
+.blog-link:focus-visible { outline-offset: -2px; }
+.blog-img {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 5;
     width: 100%;
-    border-radius: 3px;
+    background: #f4eee9;
+    color: #8a7365;
+    overflow: hidden;
+}
+.blog-img img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    object-fit: cover;
 }
 .blog-title {
-    padding: 2px 10px;
-    height: 36px;
-    width: 92%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    box-sizing: content-box;
+    padding: 8px 9px 0;
+    min-height: 36px;
+    max-height: 38px;
+    line-height: 19px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1f1f1f;
     overflow: hidden;
+    overflow-wrap: anywhere;
 }
 .blog-foot {
     display: flex;
-    justify-content: space-between;
-    margin: 10px 0 5px 0;
-    padding: 0 10px;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 9px 9px;
+    color: #777;
+    font-size: 11px;
 }
 .blog-user-icon {
-    width: 10%;
-    margin-right: 3px;
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
 }
 .blog-user-name {
-    width: 65%;
+    min-width: 0;
+    flex: 1;
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
-.blog-user-icon img{
+.blog-user-icon img {
+    display: block;
     width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
 }
 .blog-liked {
-    width: 25%;
-    display: flex;
-    justify-content: flex-end;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 3px;
+    cursor: pointer;
+    color: #666;
 }
-.blog-liked img{
-    width: 30%;
-    height: 75%;
-    margin-right: 2px;
+.blog-liked.is-liked {
+    color: #ff4d4f;
+}
+
+/* 全站限时秒杀弹窗列表 */
+.seckill-modal-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+.seckill-modal-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: #fff6f2;
+    border: 1px solid #ffe0d2;
+}
+.seckill-modal-info {
+    flex: 1;
+    min-width: 0;
+}
+.seckill-modal-shop {
+    font-size: 11px;
+    color: #a64622;
+    margin-bottom: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.seckill-modal-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #222;
+    overflow-wrap: anywhere;
+}
+.seckill-modal-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 4px;
+}
+.seckill-modal-price {
+    color: #ff4d22;
+    font-size: 15px;
+    font-weight: 700;
+}
+.seckill-modal-orig {
+    color: #999;
+    font-size: 11px;
+    text-decoration: line-through;
+}
+.seckill-modal-stock {
+    color: #888;
+    font-size: 11px;
+}
+.seckill-modal-go {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ff7038, #ff451a);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
 }

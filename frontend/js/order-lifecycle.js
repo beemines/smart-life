@@ -66,14 +66,18 @@
 
 const SmartLifeOrderPanel = {
   components: {'checkout-panel': window.SmartLifeCheckoutPanel},
-  data() { return {panelMode: 'vouchers', client: window.createOrderLifecycle(axios, error => this.$message.error(error))}; },
+  props: {initialMode: {type: String, default: 'vouchers'}},
+  data() { return {panelMode: this.initialMode === 'bills' ? 'bills' : 'vouchers', client: window.createOrderLifecycle(axios, error => this.$message.error(error))}; },
+  watch: {
+    initialMode(mode) { if (mode === 'bills' || mode === 'vouchers') this.panelMode = mode; }
+  },
   created() { this.client.load(true); this.client.capabilities(); },
   methods: {
     statusName(status) { return {1:'待支付',2:'已支付',3:'已核销',4:'已取消',5:'退款中',6:'已退款'}[status] || '需核对'; },
     money(value) { return value == null ? '待核对' : '￥' + (value / 100).toFixed(2); },
     time(value) { return value ? new Date(value).toLocaleString('zh-CN', {hour12:false}) : '—'; },
     async confirmAction(action) {
-      const text = {pay:'确认模拟支付？不发生真实扣款。',cancel:'确认取消？返还库存后仍不能重新领取同一张券。',refund:'确认全额模拟退款？不发生真实资金操作，退款后不可核销。',redeem:'确认本店已完成服务并核销此券？'}[action];
+      const text = {pay:'确认支付该笔订单？',cancel:'确认取消？返还库存后仍不能重新领取同一张券。',refund:'确认申请全额退款？退款后不可核销。',redeem:'确认本店已完成服务并核销此券？'}[action];
       try { await this.$confirm(text, '确认操作', {confirmButtonText:'确认',cancelButtonText:'返回'}); }
       catch (cancelled) { return; }
       await this.client.action(action);
@@ -94,7 +98,7 @@ const SmartLifeOrderPanel = {
       </select></label>
       <el-button :loading="client.loading" @click="client.load(true)">刷新订单</el-button>
     </div>
-    <p class="orders-note">模拟支付与退款，不涉及真实资金；每人每券限领一次，取消或退款后不可重领。</p>
+    <p class="orders-note">每人每券限领一次，取消或退款后不可重领。</p>
     <p v-if="!client.loading && !client.items.length" role="status">暂无该状态的订单</p>
     <article v-for="order in client.items" :key="order.id" class="order-card">
       <div><strong>{{order.title || '历史订单'}}</strong><span>{{statusName(order.status)}}</span></div>
@@ -124,11 +128,11 @@ const SmartLifeOrderPanel = {
         <p v-if="client.detail.refundTime">退款时间：{{time(client.detail.refundTime)}}</p>
         <p v-if="client.detail.closeReason">关闭原因：{{client.detail.closeReason === 'TIMEOUT' ? '超时未支付' : '主动取消'}}</p>
         <p v-if="client.detail.stockReturnState === 'PENDING' || client.detail.stockReturnState === 'REVIEW'">后续处理：{{client.detail.stockReturnState === 'REVIEW' ? '后台正在核对，请勿重复操作' : '后台处理中，可稍后刷新'}}</p>
-        <p class="orders-note">操作状态以服务器最新校验为准。模拟支付／退款不发生真实资金转移。</p>
+        <p class="orders-note">操作状态以服务器最新校验为准。</p>
         <template v-if="!client.merchantDetail">
-          <el-button v-if="client.detail.canPay" :loading="client.busy" @click="confirmAction('pay')">模拟支付</el-button>
+          <el-button v-if="client.detail.canPay" :loading="client.busy" @click="confirmAction('pay')">立即支付</el-button>
           <el-button v-if="client.detail.canCancel" :disabled="client.busy" @click="confirmAction('cancel')">取消订单</el-button>
-          <el-button v-if="client.detail.canRefund" :disabled="client.busy" @click="confirmAction('refund')">全额模拟退款</el-button>
+          <el-button v-if="client.detail.canRefund" :disabled="client.busy" @click="confirmAction('refund')">全额退款</el-button>
         </template>
         <el-button v-if="client.merchantDetail && client.detail.canRedeem" :disabled="client.busy" @click="confirmAction('redeem')">确认核销</el-button>
         <el-button :disabled="client.busy" @click="client.open(client.detail.id,client.merchantDetail)">刷新详情</el-button>

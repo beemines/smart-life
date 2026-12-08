@@ -116,6 +116,32 @@ class StackUpgradeIT {
     }
 
     @Test
+    void categorySortUsesRequestedMetricWithIdAsStableTieBreak() {
+        int type = ThreadLocalRandom.current().nextInt(1_000_000_000, 2_000_000_000);
+        var ids = new ArrayList<Long>();
+        try {
+            int[][] metrics = {{3, 32}, {21, 49}, {41, 49}};
+            for (int[] metric : metrics) {
+                var key = new GeneratedKeyHolder();
+                jdbc.update(c -> {
+                    var s = c.prepareStatement("INSERT INTO tb_shop(name,type_id,images,address,x,y,sold,comments,score) VALUES ('sort fixture',?,'','fixture',113,23,0,?,?)", Statement.RETURN_GENERATED_KEYS);
+                    s.setInt(1, type); s.setInt(2, metric[0]); s.setInt(3, metric[1]); return s;
+                }, key);
+                ids.add(key.getKey().longValue());
+            }
+            String path = "/shop/of/type?typeId=" + type;
+            var byScore = new ArrayList<Long>();
+            var byPopularity = new ArrayList<Long>();
+            get(path + "&sortBy=score").path("data").forEach(row -> byScore.add(row.path("id").asLong()));
+            get(path + "&sortBy=comments").path("data").forEach(row -> byPopularity.add(row.path("id").asLong()));
+            assertThat(byScore).containsExactly(ids.get(1), ids.get(2), ids.get(0));
+            assertThat(byPopularity).containsExactly(ids.get(2), ids.get(1), ids.get(0));
+        } finally {
+            for (long id : ids) jdbc.update("DELETE FROM tb_shop WHERE id=?", id);
+        }
+    }
+
+    @Test
     void multipartUploadAndDeleteUseConfiguredDirectory() throws IOException {
         var form = new LinkedMultiValueMap<String, Object>();
         var image=new ByteArrayOutputStream();

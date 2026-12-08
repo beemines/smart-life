@@ -23,6 +23,9 @@
     width: 80%;
     text-align: center;
     font-size: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: Hiragino Sans GB,Arial,Helvetica,"\5B8B\4F53",sans-serif;
 }
 .header-search {
@@ -47,10 +50,23 @@
     text-align: center;
     font-size: 12px;
 }
+.sort-bar button.sort-item {
+    border: 0;
+    background: transparent;
+    min-height: 32px;
+    cursor: pointer;
+}
+.sort-item[aria-pressed="true"] {
+    color: #984020;
+    font-weight: 700;
+}
 .shop-list{
     height: 87%;
     background-color: #f1f1f1;
     overflow-y: auto;
+}
+.shop-list--search {
+    height: 92%;
 }
 .shop-box {
     display: flex;

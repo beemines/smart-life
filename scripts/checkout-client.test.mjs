@@ -109,7 +109,7 @@ test('an explicit 400 rejects the pending refund without hiding its reason',asyn
 
 // Render the shipped component template using the shipped Vue runtime and a memory host.
 // Element wrappers only expose their default slots; all conditions and click handlers are real.
-function renderedPanel(){const c=runtime();c.axios={};vm.runInContext(readFileSync(new URL('../frontend/js/vue.js',import.meta.url),'utf8'),c);const Vue=c.Vue;c.document={activeElement:null};const node=(tag,text='')=>({tag,tagName:tag.toUpperCase(),text,children:[],props:{},addEventListener(){},removeEventListener(){},get options(){return this.children.filter(n=>n.tag==='option');}});const renderer=Vue.createRenderer({createElement:tag=>node(tag),createText:text=>node('#text',text),createComment:text=>node('#comment',text),setText:(n,t)=>n.text=t,setElementText:(n,t)=>{n.text=t;n.children=[];},parentNode:n=>n.parent,nextSibling:n=>n.parent?.children[n.parent.children.indexOf(n)+1]??null,patchProp:(n,k,o,v)=>n.props[k]=v,insert:(n,p,anchor)=>{if(n.parent)n.parent.children=n.parent.children.filter(v=>v!==n);n.parent=p;const i=anchor?p.children.indexOf(anchor):-1;if(i<0)p.children.push(n);else p.children.splice(i,0,n);},remove:n=>{if(n.parent)n.parent.children=n.parent.children.filter(v=>v!==n);n.parent=null;}});const component=c.window.SmartLifeCheckoutPanel;const state=component.data.call({$message:{error(){}}});state.client.detail=structuredClone(bill);state.client.detailOpen=true;state.client.merchant=true;state.client.options={vouchers:[],merchants:[],platforms:[],hasMoreVouchers:true,nextVoucherId:'9007199254740998'};const render=new Function('Vue',compile(component.template,{mode:'function'}).code)(Vue);const app=renderer.createApp({...component,created:undefined,beforeUnmount:undefined,data:()=>state,render});for(const name of ['el-button','el-dialog','el-input'])app.component(name,{setup:(props,{slots,attrs})=>()=>Vue.h(name==='el-button'?'button':'div',attrs,slots.default?.())});app.config.errorHandler=(error)=>{throw error;};const root=node('root'),instance=app.mount(root);function all(n=root){return[n,...n.children.flatMap(all)];}function text(n){return n.text+n.children.map(text).join('');}return{Vue,instance,all,text,app,renderer,node,context:c};}
+function renderedPanel(){const c=runtime();c.axios={};vm.runInContext(readFileSync(new URL('../frontend/js/vue.js',import.meta.url),'utf8'),c);const Vue=c.Vue;c.document={activeElement:null};const node=(tag,text='')=>({tag,tagName:tag.toUpperCase(),text,children:[],props:{},addEventListener(){},removeEventListener(){},get options(){return this.children.filter(n=>n.tag==='option');}});const renderer=Vue.createRenderer({createElement:tag=>node(tag),createText:text=>node('#text',text),createComment:text=>node('#comment',text),setText:(n,t)=>n.text=t,setElementText:(n,t)=>{n.text=t;n.children=[];},parentNode:n=>n.parent,nextSibling:n=>n.parent?.children[n.parent.children.indexOf(n)+1]??null,patchProp:(n,k,o,v)=>n.props[k]=v,insert:(n,p,anchor)=>{if(n.parent)n.parent.children=n.parent.children.filter(v=>v!==n);n.parent=p;const i=anchor?p.children.indexOf(anchor):-1;if(i<0)p.children.push(n);else p.children.splice(i,0,n);},remove:n=>{if(n.parent)n.parent.children=n.parent.children.filter(v=>v!==n);n.parent=null;}});const component=c.window.SmartLifeCheckoutPanel;const state=component.data.call({$message:{error(){}}});state.client.detail=structuredClone(bill);state.client.detailOpen=true;state.client.merchant=true;state.client.options={vouchers:[],merchants:[],platforms:[],hasMoreVouchers:true,nextVoucherId:'9007199254740998'};const render=new Function('Vue',compile(component.template,{mode:'function'}).code)(Vue);const app=renderer.createApp({...component,created:undefined,beforeUnmount:undefined,data:()=>state,render});for(const name of ['el-button','el-dialog','el-input','el-select','el-option'])app.component(name,{setup:(props,{slots,attrs})=>()=>Vue.h(name==='el-button'?'button':'div',attrs,slots.default?.())});app.config.errorHandler=(error)=>{throw error;};const root=node('root'),instance=app.mount(root);function all(n=root){return[n,...n.children.flatMap(all)];}function text(n){return n.text+n.children.map(text).join('');}return{Vue,instance,all,text,app,renderer,node,context:c};}
 test('voucher load-more control renders only while more options exist and invokes pagination',async()=>{const view=renderedPanel();let loads=0;view.instance.client.loadMoreVouchers=()=>{loads++;};const button=view.all().find(n=>n.tag==='button'&&view.text(n).includes('加载更多已购券'));assert.ok(button,'older paid vouchers must be reachable');button.props.onClick();assert.equal(loads,1);view.instance.client.options.hasMoreVouchers=false;await view.Vue.nextTick();assert.ok(!view.all().some(n=>n.tag==='button'&&view.text(n).includes('加载更多已购券')));view.app.unmount();});
 test('voucher checkbox controls keep selected coupons removable when the cap is reached',async()=>{
  const view=renderedPanel();
@@ -154,7 +154,7 @@ test('settlement refund summary is visible to the customer but the partial refun
  view.instance.client.merchantDetail=true;
  await view.Vue.nextTick();
  assert.ok(input());
- assert.ok(view.all().some(n=>n.tag==='button'&&view.text(n)==='确认模拟部分退款'));
+ assert.ok(view.all().some(n=>n.tag==='button'&&view.text(n)==='确认部分退款'));
  view.instance.client.detail={...paidBill,state:'REVERSED',partialRefunded:731,refundable:0,canRefund:false,canReverse:false,reversal:{refundAmount:7269},reversalReason:'整单误录'};
  await view.Vue.nextTick();
  assert.equal(input(),undefined);
@@ -163,6 +163,46 @@ test('settlement refund summary is visible to the customer but the partial refun
  view.app.unmount();
 });
 test('rule cap input renders for discount rules only',async()=>{const view=renderedPanel();assert.ok(!view.all().some(n=>n.tag==='label'&&view.text(n).includes('优惠封顶')));view.instance.rule.kind='DISCOUNT';await view.Vue.nextTick();assert.ok(view.all().some(n=>n.tag==='label'&&view.text(n).includes('优惠封顶')));view.app.unmount();});
+test('checkout shows one current refund state and separates scrollable details from actions',()=>{
+ const component=runtime().window.SmartLifeCheckoutPanel;
+ const label=bill=>component.computed.detailStatus.call({...component.methods,client:{detail:bill}});
+ assert.equal(label({...paidBill,partialRefunded:1500}),'已部分退款');
+ assert.equal(label({...paidBill,state:'REVERSED',partialRefunded:1500}),'已全额撤销');
+ assert.match(component.template,/<template #header>/);
+ assert.match(component.template,/ref="detailBody"/);
+ assert.match(component.template,/<template #footer>/);
+});
+test('checkout closes immediately so the previous animation cannot close a reopened bill',()=>{
+ const component=runtime().window.SmartLifeCheckoutPanel;
+ const c=client({});
+ c.detail={...paidBill};c.detailOpen=true;
+ component.methods.closeDetail.call({client:c});
+ assert.equal(c.detailOpen,false);
+ assert.equal(c.detail,null);
+ assert.equal(c.detailGeneration,1);
+ assert.match(component.template,/:model-value="client\.detailOpen" :before-close="closeDetail"/);
+ assert.match(component.template,/@click="closeDetail">关闭/);
+ assert.doesNotMatch(component.template,/@closed="client\.close\(\)"/);
+});
+test('refund then reversal use inline authoritative state without leaving a refund toast visible',async()=>{
+ const component=runtime().window.SmartLifeCheckoutPanel;
+ const events=[];
+ const view={
+   refundAmount:'15',refundReason:'误收',reason:'撤销原因',...component.methods,
+   client:{detailGeneration:1,detail:{...paidBill},async action(kind){
+     this.detail={...this.detail,partialRefunded:1500,state:kind==='reverse'?'REVERSED':'PAID'};return true;
+   }},
+   $confirm:async()=>{},$message:{success:t=>events.push(t)},$refs:{detailBody:{scrollTop:500}},$nextTick:async cb=>cb()
+ };
+ await view.act('refund');
+ assert.equal(view.refundAmount,'');
+ assert.equal(view.$refs.detailBody.scrollTop,0);
+ view.$refs.detailBody.scrollTop=450;
+ await view.act('reverse');
+ assert.equal(view.client.detail.state,'REVERSED');
+ assert.equal(view.$refs.detailBody.scrollTop,0);
+ assert.deepEqual(events,[]);
+});
 test('actual shop page binds bill creation to exact route ID despite numeric shop response',async()=>{
  const view=renderedPanel();view.app.unmount();const c=view.context;const requests=[],errors=[];
  c.window.location={search:'?id=9007199254740999'};c.sessionStorage={getItem(){return null;}};

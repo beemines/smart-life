@@ -1,19 +1,31 @@
+#app {
+    max-width: var(--app-max-width, 430px);
+    margin: 0 auto;
+    width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    position: relative;
+}
 .header{
     padding: 15px;
     line-height: 20px;
     display: flex;
     justify-content: space-between;
+    align-items: center;
     text-align: center;
 }
 .header-cancel-btn{
     font-size: 14px;
     font-weight: bold;
+    cursor: pointer;
 }
 .header-commit-btn{
     color: white;
     background-color: #F63;
-    padding: 0 12px;
+    padding: 4px 14px;
     border-radius: 15px;
+    cursor: pointer;
 }
 .header-title i {
     font-size: 14px;
@@ -26,48 +38,65 @@
 .upload-box {
     padding: 15px;
     display: flex;
-    overflow-x: scroll;
+    align-items: flex-start;
+    gap: 10px;
+    overflow-x: auto;
+    box-sizing: border-box;
 }
 .upload-btn {
-    width: 70px;
-    height: 125px;
-    line-height: 40px;
-    text-align: center;
+    flex: 0 0 96px;
+    width: 96px;
+    height: 96px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     align-items: center;
-    border: 1px dashed #3a8ee6;
-    border-radius: 5px;
-    font-size: 30px;
-    color: #82848a;
-    margin-right: 10px;
+    gap: 6px;
+    border: 0;
+    background: #f4f4f6;
+    border-radius: 10px;
+    font-size: 28px;
+    color: #999;
+    cursor: pointer;
 }
 .upload-btn i {
-    margin-top: 35px;
+    margin-top: 0;
 }
 
 .pic-list {
     display: flex;
-    overflow-x: scroll;
-    height: 125px;
+    gap: 8px;
+    overflow-x: auto;
+    min-height: 96px;
 }
 .pic-box{
-    width: 100px;
-    height: 120px;
-    border-radius: 5px;
-    margin-right: 2px;
-    border: 1px solid #c0ccda;
+    flex: 0 0 96px;
+    width: 96px;
+    height: 96px;
+    border-radius: 10px;
+    border: 1px solid #eee;
     position: relative;
+    overflow: hidden;
 }
 .pic-box img {
-    width: 100px;
-    height: 120px;
-    border-radius: 5px;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
 }
 .pic-box i {
     position: absolute;
     z-index: 99;
-    top: 2px;
-    right: 2px;
-    color: gray;
+    top: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    line-height: 20px;
+    text-align: center;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    cursor: pointer;
 }
 .blog-title,.blog-content {
     padding: 5px 15px;
@@ -90,8 +119,40 @@ textarea::placeholder {
 }
 .blog-content textarea{
     width: 100%;
-    height: 310px;
+    height: 240px;
     border: 0;
+    outline: 0;
+    font-size: 14px;
+    line-height: 1.6;
+}
+.shop-selected-name {
+    color: #ff6633;
+    font-weight: 600;
+}
+.blog-publish-bar {
+    position: fixed;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 100%;
+    max-width: var(--app-max-width, 430px);
+    padding: 10px 16px 14px;
+    background: #fff;
+    border-top: 1px solid #f2efec;
+    box-sizing: border-box;
+    z-index: 50;
+}
+.blog-publish-btn {
+    width: 100%;
+    height: 44px;
+    border: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ff7a3d, #ff4d1a);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(255, 85, 34, 0.25);
 }
 .blog-shop {
     color: #82848a;
@@ -122,51 +183,81 @@ textarea::placeholder {
     background: rgba(0,0,0,0.3);
 }
 .shop-dialog {
-    position: absolute;
+    position: fixed;
     z-index: 999;
     bottom: 0;
-    height: 500px;
+    left: 50%;
+    transform: translateX(-50%);
+    height: min(75vh, 520px);
     width: 100%;
+    max-width: var(--app-max-width, 430px);
+    display: flex;
+    flex-direction: column;
     background-color: #fff;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.12);
+    box-sizing: border-box;
+}
+.shop-dialog-close {
+    border: 0;
+    background: transparent;
+    color: #666;
+    font-size: 13px;
+    cursor: pointer;
 }
 .search-bar {
     display: flex;
-    padding: 15px;
-    line-height: 30px;
-    justify-content: space-between;
+    gap: 8px;
+    padding: 0 15px 12px;
+    line-height: 32px;
+    align-items: center;
 }
-.city-select {
-    font-weight: bold;
-    font-size: 14px;
-    margin-right: 10px;
+.shop-search-btn {
+    border: 0;
+    background: #ff6633;
+    color: #fff;
+    border-radius: 16px;
+    padding: 0 14px;
+    height: 32px;
+    font-size: 13px;
+    cursor: pointer;
+    flex: 0 0 auto;
 }
 .search-input {
-    width: 50%;
-    flex-grow: 1;
+    flex: 1 1 auto;
     background-color: #f1f1f1;
-    line-height: 30px;
+    height: 32px;
+    line-height: 32px;
     align-items: center;
     border-radius: 20px;
     display: flex;
-    padding: 0 10px ;
+    padding: 0 12px;
 }
 .search-input input {
-    margin-left: 10px;
+    margin-left: 8px;
     border: 0;
     width: 100%;
     background-color: #f1f1f1;
+    font-size: 13px;
 }
 input:focus,textarea:focus {
     outline: none;
 }
 .shop-list {
-    padding: 15px;
-    overflow-y: scroll;
-    height: 100%;
+    padding: 0 15px 15px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
 }
 .shop-item {
     border-bottom: 1px solid #eae8e8;
-    padding: 8px 0;
+    padding: 10px 0;
+    cursor: pointer;
+}
+.shop-area-text {
+    font-size: 12px;
+    color: #82848a;
+    margin-top: 2px;
 }
 .shop-name {
     font-size: 14px;

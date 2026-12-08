@@ -63,6 +63,15 @@ public class VoucherController {
     public Result queryVoucherOfShop(@PathVariable("shopId") Long shopId) {
        return voucherService.queryVoucherOfShop(shopId);
     }
+
+    /**
+     * 查询全站进行中的秒杀券列表（首页秒杀广场）
+     */
+    @GetMapping("/seckill/active")
+    @PublicRead
+    public Result queryActiveSeckillVouchers() {
+        return voucherService.queryActiveSeckillVouchers();
+    }
     public record StatusChange(int status) {}
     @PatchMapping("/{id}/status")
     public Result changeStatus(@PathVariable Long id,@RequestBody StatusChange input) {

@@ -98,6 +98,7 @@ class OrderLifecycleIT {
     jdbc.update("DELETE FROM tb_voucher_order WHERE user_id=?", user);
     jdbc.update("DELETE FROM tb_seckill_voucher WHERE voucher_id=?", voucher);
     jdbc.update("DELETE FROM tb_voucher WHERE id=?", voucher);
+    jdbc.update("DELETE FROM tb_shop_cache_sync WHERE shop_id=?", shop);
     jdbc.update("DELETE FROM tb_shop WHERE id=?", shop);
     redis.delete(
         List.of(

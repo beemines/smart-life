@@ -13,9 +13,9 @@ import com.bee.smartlife.service.IUserService;
 import com.bee.smartlife.utils.RegexUtils;
 import com.bee.smartlife.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.connection.BitFieldSubCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
@@ -45,9 +45,9 @@ import static com.bee.smartlife.utils.SystemConstants.USER_NICK_NAME_PREFIX;
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IUserService {
 
     @Resource
-    private StringRedisTemplate stringredisTemplate;
-    @Resource
     private StringRedisTemplate stringRedisTemplate;
+    @Resource
+    private JdbcTemplate jdbc;
 
     /**
      * 发送手机验证码
@@ -63,7 +63,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         String code = RandomUtil.randomNumbers(6);
 
         // 4.保存验证码到 redis
-        stringredisTemplate.opsForValue().set(LOGIN_CODE_KEY + phone,code,LOGIN_CODE_TTL, TimeUnit.MINUTES);
+        stringRedisTemplate.opsForValue().set(LOGIN_CODE_KEY + phone,code,LOGIN_CODE_TTL, TimeUnit.MINUTES);
 
         // 5.发送验证码(模拟)
         log.debug("发送短信验证码，验证码：{}",code);
@@ -79,15 +79,15 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     @Override
     public Result login(LoginFormDTO loginForm, HttpSession session) {
         // 1，校验手机号
-        String phone = loginForm.getPhone();
+        String phone = loginForm.getPhone() == null ? null : loginForm.getPhone().trim();
         if (RegexUtils.isPhoneInvalid(phone)) {
             // 2.如果不符合，返回错误信息
             return Result.fail("手机号格式错误！");
         }
 
-        // TODO 3.校验验证码
-        String cacheCode = stringredisTemplate.opsForValue().get(LOGIN_CODE_KEY + phone);
-        String code = loginForm.getCode();
+        // 3.校验验证码
+        String cacheCode = stringRedisTemplate.opsForValue().get(LOGIN_CODE_KEY + phone);
+        String code = loginForm.getCode() == null ? null : loginForm.getCode().trim();
         if (cacheCode == null || !cacheCode.equals(code)){
             // 不一致，报错
             return Result.fail("验证码错误！");
@@ -116,7 +116,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         stringRedisTemplate.opsForHash().putAll(LOGIN_USER_KEY + token,userMap);
         String tokenKey = LOGIN_USER_KEY + token;
         // 7.4设置token有效期
-        stringredisTemplate.expire(tokenKey,LOGIN_USER_TTL,TimeUnit.MINUTES);
+        stringRedisTemplate.expire(tokenKey,LOGIN_USER_TTL,TimeUnit.MINUTES);
         // 8.返回token
         return Result.ok(token);
     }
@@ -133,7 +133,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         // 4.获取今天是本月的第几天
         int dayOfMonth = now.getDayOfMonth();
         // 5.写入Redis SETBIT key offset 1
-        stringredisTemplate.opsForValue().setBit(key,dayOfMonth-1,true);
+        stringRedisTemplate.opsForValue().setBit(key,dayOfMonth-1,true);
         return Result.ok();
     }
 
@@ -149,7 +149,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         // 4.获取今天是本月的第几天
         int dayOfMonth = now.getDayOfMonth();
         // 5.获取本月截至今天为止的所有的签到记录，返回的是一个十进制的数字 BITFIELD sign:5:202203 GET u14 0
-        List<Long> result = stringredisTemplate.opsForValue().bitField(
+        List<Long> result = stringRedisTemplate.opsForValue().bitField(
                 key, BitFieldSubCommands.create()
                         .get(BitFieldSubCommands.BitFieldType.unsigned(dayOfMonth)).valueAt(0)
         );
@@ -160,6 +160,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         Long num = result.get(0);
         if(num == null||num == 0){
             return Result.ok(0);
+        }
+        // 若今天尚未签到，先右移一位从昨天起统计不断档的连续签到天数
+        if ((num & 1) == 0) {
+            num >>>= 1;
         }
         // 6.循环遍历
         int count = 0;
@@ -188,8 +192,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         User user = new User();
         user.setPhone(phone);
         user.setNickName(USER_NICK_NAME_PREFIX + RandomUtil.randomString(10));
-        // 2.保存用户
+        // 2.保存用户并同步初始化 tb_user_info
         save(user);
+        if (user.getId() != null) {
+            jdbc.update(
+                    "INSERT IGNORE INTO tb_user_info(user_id, city, fans, followee, gender, credits, level) "
+                            + "VALUES (?, '', 0, 0, 0, 0, 0)",
+                    user.getId());
+        }
         return user;
     }
 }

@@ -8,76 +8,64 @@
   <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
-  <link href="./css/main.css?v=20261107" rel="stylesheet">
-  <link href="./css/info.css?v=20261107" rel="stylesheet">
-
-  <style type="text/css">
-      .el-tabs--bottom .el-tabs__item.is-bottom:nth-child(2), .el-tabs--bottom .el-tabs__item.is-top:nth-child(2), .el-tabs--top .el-tabs__item.is-bottom:nth-child(2), .el-tabs--top .el-tabs__item.is-top:nth-child(2) {
-          padding-left: 15px;
-      }
-      .el-tabs, .el-tab-pane{
-          height: 100%;
-      }
-      .el-tabs__header{
-          height: 10%;
-      }
-      .el-tabs__content{
-          height: 90%;
-      }
-  </style>
-
+  <link href="./css/main.css?v=20261207d" rel="stylesheet">
+  <link href="./css/info.css?v=20261207d" rel="stylesheet">
 </head>
 
 <body>
-<div id="app">
-  <div class="header">
-    <div class="header-back-btn" @click="goBack"><i class="el-icon-arrow-left"></i></div>
-    <div class="header-title">&nbsp;&nbsp;&nbsp;</div>
-  </div>
-  <div class="basic">
-    <div class="basic-icon">
-      <img :src="user.icon || '/imgs/icons/default-icon.png'" alt="">
-    </div>
-    <div class="basic-info">
-      <div class="name">{{user.nickName}}</div>
-      <span>杭州</span>
-    </div>
-    <div class="logout-btn" @click="follow" style="text-align: center">
-      {{followed ? "取消关注" : "关注"}}
-    </div>
-  </div>
-  <div class="introduce">
-    <span v-if="info.introduce"></span>
-    <span v-else>这个人很懒，什么都没有留下</span>
-  </div>
-  <div class="content">
-    <el-tabs v-model="activeName" @tab-click="handleClick">
+<div id="app" class="profile-page">
+  <header class="profile-top">
+    <button type="button" class="profile-back" aria-label="返回" @click="goBack"><i class="el-icon-arrow-left" aria-hidden="true"></i></button>
+    <h1>{{user.nickName || '用户主页'}}</h1>
+  </header>
+  <main class="profile-shell">
+    <section v-if="user" class="profile-summary" aria-label="用户资料">
+      <div class="profile-head">
+        <img class="profile-avatar" :src="user.icon || '/imgs/icons/default-icon.png'" alt="">
+        <div class="profile-identity">
+          <h2>{{user.nickName}}</h2>
+          <span v-if="info.city" class="profile-city">{{info.city}}</span>
+          <p>{{info.introduce || '这个人很懒，什么都没有留下'}}</p>
+        </div>
+        <div class="profile-actions">
+          <button type="button" class="profile-action profile-follow-btn" :class="{'is-followed': followed}" @click="follow">
+            {{followed ? '取消关注' : '关注'}}
+          </button>
+        </div>
+      </div>
+    </section>
+    <el-tabs class="profile-tabs" v-model="activeName" @tab-click="handleClick">
       <el-tab-pane label="笔记" name="1">
-        <div v-for="b in blogs" :key="b.id" class="blog-item">
-          <div class="blog-img"><img :src="b.images.split(',')[0]" alt=""></div>
-          <div class="blog-info">
-            <div class="blog-title" v-html="b.title"></div>
-            <div class="blog-liked"><img src="/imgs/thumbup.png" alt=""> {{b.liked}}</div>
-            <div class="blog-comments"><i class="el-icon-chat-dot-round"></i> {{b.comments}}</div>
-          </div>
+        <el-empty v-if="!blogs.length" :image-size="72" description="该用户暂未发布笔记"></el-empty>
+        <div v-else class="profile-note-grid">
+          <a v-for="b in blogs" :key="b.id" class="profile-note" :href="noteUrl(b.id)">
+            <span class="profile-note-cover">
+              <img v-if="b.cover" :src="b.cover" alt="" @error="b.cover = ''">
+              <span v-else>暂无封面</span>
+            </span>
+            <span class="profile-note-content">
+              <strong>{{b.title}}</strong>
+              <span class="profile-note-counts">
+                <span :aria-label="'点赞 ' + (b.liked ?? 0)"><img src="/imgs/thumbup.png" alt=""> {{b.liked ?? 0}}</span>
+                <span :aria-label="'评论 ' + (b.comments ?? 0)"><i class="el-icon-chat-dot-round" aria-hidden="true"></i> {{b.comments ?? 0}}</span>
+              </span>
+            </span>
+          </a>
         </div>
       </el-tab-pane>
       <el-tab-pane label="共同关注" name="2">
-        <div>你们都关注了：</div>
-        <div class="follow-info" v-for="u in commonFollows" :key="u.id">
-          <div class="follow-info-icon" @click="toOtherInfo(u.id)">
-            <img :src="u.icon || '/imgs/icons/default-icon.png'" alt="">
-          </div>
-          <div class="follow-info-name">
-            <div class="name">{{u.nickName}}</div>
-          </div>
-          <div class="follow-info-btn" @click="toOtherInfo(u.id)">
-              去主页看看
+        <el-empty v-if="!commonFollows.length" :image-size="72" description="暂无共同关注"></el-empty>
+        <div v-else>
+          <p class="profile-readonly-note">你们都关注了：</p>
+          <div class="follow-list-card" v-for="u in commonFollows" :key="u.id">
+            <img class="follow-list-avatar" :src="u.icon || '/imgs/icons/default-icon.png'" alt="" @click="toOtherInfo(u.id)">
+            <div class="follow-list-name">{{u.nickName}}</div>
+            <button type="button" class="profile-action" @click="toOtherInfo(u.id)">去主页看看</button>
           </div>
         </div>
       </el-tab-pane>
     </el-tabs>
-  </div>
+  </main>
   <foot-bar :active-btn="0"></foot-bar>
 </div>
 <script src="./js/vue.js?v=3.5.45"></script>
@@ -87,7 +75,7 @@
 <script src="./js/element-locale-zh-cn.js?v=2.14.8"></script>
 <script src="./js/common.js?v=20261111-p1"></script>
 <script src="./js/bootstrap.js?v=20261107"></script>
-<script src="./js/footer.js?v=20261107"></script>
+<script src="./js/footer.js?v=20261207d"></script>
 <script>
   const app = mountSmartLife({
     el: "#app",
@@ -110,8 +98,13 @@
         axios.get("/blog/of/user", {
             params: {id: this.user.id, current: 1}
           })
-          .then(({data}) => this.blogs = data)
+          .then(({data}) => {
+            this.blogs = (data || []).map(b => ({...b, cover: (b.images || '').split(',')[0]}));
+          })
           .catch(this.$message.error)
+      },
+      noteUrl(id) {
+        return '/blog-detail.html?id=' + encodeURIComponent(id);
       },
       queryLoginUser() {
         // 查询用户信息

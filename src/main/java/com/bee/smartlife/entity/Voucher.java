@@ -37,6 +37,8 @@ public class Voucher implements Serializable {
      * 商铺id
      */
     private Long shopId;
+    @TableField(exist = false)
+    private String shopName;
     private LocalDateTime useBeginTime;
     private LocalDateTime useEndTime;
 

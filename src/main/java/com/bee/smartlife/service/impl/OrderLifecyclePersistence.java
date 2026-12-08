@@ -4,17 +4,21 @@ import com.bee.smartlife.security.*;
 import java.time.*;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
 public class OrderLifecyclePersistence {
   private final JdbcTemplate jdbc;
   private final ShopPermission permission;
+  @Autowired(required = false) private ShopCacheSync shopCacheSync;
 
   @Value("${smartlife.orders.payment-window-seconds:900}")
   private int paymentWindow;
@@ -141,6 +145,7 @@ public class OrderLifecyclePersistence {
         require(status == 1 && before(row, "pay_deadline", now)
             && before(row, "use_end_time", now), "订单不可支付、已超时或券已过期");
         jdbc.update("UPDATE tb_voucher_order SET status=2,pay_time=? WHERE id=?", now, id);
+        adjustShopSold(row.get("shop_id"), 1);
       }
       case "cancel", "timeout" -> {
         if (system && (status != 1 || before(row, "pay_deadline", now))) return;
@@ -162,6 +167,7 @@ public class OrderLifecyclePersistence {
         if (status != 5) return;
         jdbc.update("UPDATE tb_voucher_order SET status=6,refund_time=? WHERE id=?", now, id);
         returnStock(row);
+        adjustShopSold(row.get("shop_id"), -1);
       }
       case "redeem" -> {
         require(row.get("checkout_enabled") == null || number(row,"checkout_enabled") != 1,
@@ -174,6 +180,28 @@ public class OrderLifecyclePersistence {
         jdbc.update("UPDATE tb_voucher_order SET status=3,use_time=? WHERE id=?", now, id);
       }
       default -> throw new IllegalArgumentException(action);
+    }
+  }
+
+  public void adjustShopSold(Object shopIdObj, int delta) {
+    if (shopIdObj == null || delta == 0) return;
+    long shopId = ((Number) shopIdObj).longValue();
+    int updated = delta > 0
+        ? jdbc.update("UPDATE tb_shop SET sold=sold+? WHERE id=?", delta, shopId)
+        : jdbc.update("UPDATE tb_shop SET sold=sold-? WHERE id=? AND sold>=?", -delta, shopId, -delta);
+    if (updated != 1) return;
+    jdbc.update(
+        "INSERT INTO tb_shop_cache_sync(shop_id,version,synced_version) VALUES (?,1,0) "
+            + "ON DUPLICATE KEY UPDATE version=version+1,last_error=NULL",
+        shopId);
+    if (shopCacheSync != null && TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              shopCacheSync.trySync(shopId);
+            }
+          });
     }
   }
 

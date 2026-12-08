@@ -61,8 +61,11 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper,Shop> implements ISh
     }
 
     @Override
-    public Result queryShopByType(Integer typeId,Integer current,Double x,Double y) {
-        Page<Shop> page=query().eq("type_id",typeId).page(new Page<>(current,SystemConstants.DEFAULT_PAGE_SIZE));
+    public Result queryShopByType(Integer typeId,Integer current,String sortBy) {
+        var shops=query().eq("type_id",typeId);
+        if ("score".equals(sortBy)) shops.orderByDesc("score");
+        if ("comments".equals(sortBy)) shops.orderByDesc("comments");
+        Page<Shop> page=shops.orderByAsc("id").page(new Page<>(current,SystemConstants.DEFAULT_PAGE_SIZE));
         return Result.ok(page.getRecords());
     }
 }
