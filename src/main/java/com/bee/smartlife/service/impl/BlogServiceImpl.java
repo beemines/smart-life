@@ -16,15 +16,17 @@ import com.bee.smartlife.service.IFollowService;
 import com.bee.smartlife.service.IUserService;
 import com.bee.smartlife.utils.SystemConstants;
 import com.bee.smartlife.utils.UserHolder;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -47,9 +49,9 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
     @Resource
     private StringRedisTemplate stringRedisTemplate;
     @Resource
-    private IFollowService followService;
-    @Resource
     private IFollowService iFollowService;
+    @Resource
+    private JdbcTemplate jdbc;
 
 
     @Override
@@ -57,6 +59,7 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
         // 根据用户查询
         Page<Blog> page = query()
                 .orderByDesc("liked")
+                .orderByAsc("id")
                 .page(new Page<>(current, SystemConstants.MAX_PAGE_SIZE));
         // 获取当前页数据
         List<Blog> records = page.getRecords();
@@ -84,13 +87,9 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
                 stringRedisTemplate.opsForZSet().add(key, userId.toString(),System.currentTimeMillis());
             }
         }else{
-            // 4.如果已点赞，取消点赞
-            // 4.1数据点赞数-1
-            boolean isSuccess = update().setSql("liked = liked - 1").eq("id", id).update();
-            // 4.2把用户从Redis的set集合移除
-            if(isSuccess){
-                stringRedisTemplate.opsForZSet().remove(key, userId.toString());
-            }
+            // 4.如果已点赞，取消点赞（带 liked > 0 保护，避免 UNSIGNED 减到负数；即使库内已为 0 也清理 Redis 脏记录）
+            update().setSql("liked = liked - 1").eq("id", id).gt("liked", 0).update();
+            stringRedisTemplate.opsForZSet().remove(key, userId.toString());
         }
         return Result.ok();
     }
@@ -98,8 +97,8 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
     @Override
     public Result queryBlogLikes(Long id) {
         String key = BLOG_LIKED_KEY + id;
-        // 1.查询top5的点赞用户 zrange key 0 4
-        Set<String> top5 = stringRedisTemplate.opsForZSet().range(key, 0, 4);
+        // 1.查询最新 top5 点赞用户 zrevrange key 0 4
+        Set<String> top5 = stringRedisTemplate.opsForZSet().reverseRange(key, 0, 4);
         if(top5 == null || top5.isEmpty()){
             // 不存在，返回一个空列表
             return Result.ok(Collections.emptyList());
@@ -119,6 +118,32 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
 
     @Override
     public Result saveBlog(Blog blog) {
+        if (blog == null) {
+            return Result.fail("笔记内容不能为空");
+        }
+        if (StrUtil.isBlank(blog.getTitle())) {
+            return Result.fail("请填写笔记标题");
+        }
+        if (StrUtil.isBlank(blog.getContent())) {
+            return Result.fail("请填写笔记正文");
+        }
+        if (blog.getShopId() == null) {
+            return Result.fail("请选择关联商户");
+        }
+        Boolean shopExists = jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM tb_shop WHERE id = ?)", Boolean.class, blog.getShopId());
+        if (!Boolean.TRUE.equals(shopExists)) {
+            return Result.fail("关联商户不存在");
+        }
+        if (blog.getImages() == null) {
+            blog.setImages("");
+        }
+        if (blog.getLiked() == null) {
+            blog.setLiked(0);
+        }
+        if (blog.getComments() == null) {
+            blog.setComments(0);
+        }
         // 1.获取登录用户
         UserDTO user = UserHolder.getUser();
         blog.setUserId(user.getId());
@@ -146,22 +171,31 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
     public Result queryBlogOfFollow(Long max, Integer offset) {
         // 1.获取当前用户
         Long userId = UserHolder.getUser().getId();
-        // 2.查询收件箱 ZREVRANGEBYSCORE key max min LIMIT offset count
+        int safeOffset = offset == null || offset < 0 ? 0 : offset;
+        long safeMax = max == null ? System.currentTimeMillis() : max;
+        // 2.查询收件箱；若首次加载发现 Redis Feed 缺失或为空，从 tb_follow + tb_blog 自动回源重建
         String key = FEED_KEY + userId;
+        if (safeOffset == 0) {
+            Long card = stringRedisTemplate.opsForZSet().zCard(key);
+            if (card == null || card == 0) {
+                backfillFollowFeed(userId, key);
+            }
+        }
         Set<ZSetOperations.TypedTuple<String>> typedTuples = stringRedisTemplate.opsForZSet()
-                .reverseRangeByScoreWithScores(key, 0, max, offset, 2);
+                .reverseRangeByScoreWithScores(key, 0, safeMax, safeOffset, 2);
         // 3.非空判断
         if(typedTuples == null || typedTuples.isEmpty()){
             return Result.ok();
         }
-        // 4.解析数据：blogId minTime offset
+        // 4.解析数据：blogId minTime offset（同时间戳分页正确累加传入 offset）
         List<Long> ids = new ArrayList<>(typedTuples.size());
         long minTime = 0;
         int os = 1;
         for (ZSetOperations.TypedTuple<String> typedTuple : typedTuples) {
-            // 4.1获取id
+            if (typedTuple.getValue() == null || typedTuple.getScore() == null) {
+                continue;
+            }
             ids.add(Long.valueOf(typedTuple.getValue()));
-            // 4.2获取分数(时间戳)
             long time = typedTuple.getScore().longValue();
             if(time == minTime){
                 os++;
@@ -170,6 +204,10 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
                 os = 1;
             }
         }
+        if (ids.isEmpty()) {
+            return Result.ok();
+        }
+        os = (minTime == safeMax) ? safeOffset + os : os;
 
         // 5.根据id查询blog
         String idStr = StrUtil.join(",", ids);
@@ -188,6 +226,48 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
         r.setOffset(os);
         r.setMinTime(minTime);
         return Result.ok(r);
+    }
+
+    @Override
+    public Result queryMyBlog(Integer current) {
+        UserDTO user = UserHolder.getUser();
+        return queryBlogByUserId(current, user.getId());
+    }
+
+    @Override
+    public Result queryBlogByUserId(Integer current, Long userId) {
+        int pageNum = current == null || current < 1 ? 1 : current;
+        Page<Blog> page = query()
+                .eq("user_id", userId)
+                .orderByDesc("create_time")
+                .orderByDesc("id")
+                .page(new Page<>(pageNum, SystemConstants.MAX_PAGE_SIZE));
+        List<Blog> records = page.getRecords();
+        records.forEach(blog -> {
+            queryBlogUser(blog);
+            isBlogLiked(blog);
+        });
+        return Result.ok(records);
+    }
+
+    private void backfillFollowFeed(Long userId, String feedKey) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT b.id, b.create_time FROM tb_blog b "
+                        + "INNER JOIN tb_follow f ON f.follow_user_id = b.user_id "
+                        + "WHERE f.user_id = ? ORDER BY b.create_time DESC, b.id DESC LIMIT 50",
+                userId);
+        for (Map<String, Object> row : rows) {
+            Object idObj = row.get("id");
+            if (idObj == null) {
+                continue;
+            }
+            long score = System.currentTimeMillis();
+            Object ts = row.get("create_time");
+            if (ts instanceof Timestamp t) {
+                score = t.getTime();
+            }
+            stringRedisTemplate.opsForZSet().add(feedKey, idObj.toString(), score);
+        }
     }
 
     @Override
@@ -221,6 +301,9 @@ public class BlogServiceImpl extends ServiceImpl<BlogMapper, Blog> implements IB
     private void queryBlogUser(Blog blog){
         Long userId = blog.getUserId();
         User user = userService.getById(userId);
+        if (user == null) {
+            return;
+        }
         blog.setName(user.getNickName());
         blog.setIcon(user.getIcon());
     }

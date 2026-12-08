@@ -59,6 +59,7 @@ class CheckoutIT {
    jdbc.update("DELETE s FROM tb_seckill_voucher s JOIN tb_voucher v ON v.id=s.voucher_id WHERE v.shop_id=?",shop);
    jdbc.update("DELETE FROM tb_voucher WHERE shop_id=?",shop);
    jdbc.update("DELETE FROM tb_shop_permission WHERE user_id=?",merchant);
+   jdbc.update("DELETE FROM tb_shop_cache_sync WHERE shop_id=?",shop);
    jdbc.update("DELETE FROM tb_shop WHERE id=?",shop);
    jdbc.update("DELETE FROM tb_user WHERE id IN (?,?)",user,merchant);
    tokens.forEach(t->redis.delete("login:token:"+t));tokens.clear();
@@ -85,9 +86,13 @@ class CheckoutIT {
    assertThat(q.path("calculation").path("payable").asLong()).isEqualTo(18000);
    var pay=Map.of("token",q.path("token").asText());
    assertThat(ok(token,HttpMethod.POST,"/bills/"+id+"/pay",pay).path("state").asText()).isEqualTo("PAID");
+   assertThat(jdbc.queryForObject("SELECT sold FROM tb_shop WHERE id=?",Integer.class,shop)).isEqualTo(1);
    assertThat(ok(token,HttpMethod.POST,"/bills/"+id+"/pay",pay).path("settlement").path("calculation").path("payable").asLong()).isEqualTo(18000);
+   assertThat(jdbc.queryForObject("SELECT sold FROM tb_shop WHERE id=?",Integer.class,shop)).isEqualTo(1);
    var reverse=ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/reverse",Map.of("reason","synthetic full reversal"));assertThat(reverse.path("state").asText()).isEqualTo("REVERSED");
+   assertThat(jdbc.queryForObject("SELECT sold FROM tb_shop WHERE id=?",Integer.class,shop)).isEqualTo(0);
    assertThat(ok(merchantToken,HttpMethod.POST,"/merchant/bills/"+id+"/reverse",Map.of("reason","retry")).path("state").asText()).isEqualTo("REVERSED");
+   assertThat(jdbc.queryForObject("SELECT sold FROM tb_shop WHERE id=?",Integer.class,shop)).isEqualTo(0);
    assertThat(ok(token,HttpMethod.POST,"/bills/"+id+"/pay",pay).path("state").asText()).isEqualTo("REVERSED");
    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tb_checkout_reversal WHERE bill_id=?",Integer.class,id)).isEqualTo(1);
  }

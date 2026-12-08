@@ -25,6 +25,7 @@
     height: 93%;
     background-color: #f7f5f5;
     padding: 10px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -33,31 +34,39 @@
 .login-form {
     height: 85%;
 }
-.login-radio {
-    height: 15%;
+.login-agreement {
+    min-height: 15%;
     width: 100%;
     display: flex;
-    align-items: start;
+    align-items: flex-start;
 }
-input[type="radio"] + label::before {
-    content: "\a0"; /*不换行空格*/
+.login-agreement__target {
+    flex: 0 0 44px;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+.login-agreement__target input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: #F63;
+    cursor: pointer;
+}
+.login-agreement__target input:focus-visible {
+    outline: 2px solid #9e3109;
+    outline-offset: 2px;
+}
+.login-agreement__text {
+    min-width: 0;
+    padding-block: 10px;
+    line-height: 1.5;
+}
+.login-agreement__text label {
+    cursor: pointer;
+}
+.login-agreement__text a {
     display: inline-block;
-    vertical-align: middle;
-    font-size: 12px;
-    width: 0.7em;
-    height: 0.7em;
-    margin-right: .4em;
-    border-radius: 50%;
-    border: 2px solid #F63;
-    text-indent: .15em;
-    line-height: 1;
-    padding: .2em;
-}
-input[type="radio"]:checked + label::before {
-    background-color: #F63;
-    background-clip: content-box;
-    padding: .2em;
-}
-input[type="radio"] {
-    opacity: 0;
+    max-width: 100%;
 }

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import static com.bee.smartlife.utils.RedisConstants.LOGIN_USER_KEY;
 
@@ -39,6 +40,7 @@ public class UserController {
     @Resource
     private IUserInfoService userInfoService;
     @Resource private StringRedisTemplate redis;
+    @Resource private JdbcTemplate jdbc;
 
     /**
      * 发送手机验证码
@@ -80,12 +82,21 @@ public class UserController {
 
     @GetMapping("/info/{id}")
     public Result info(@PathVariable("id") Long userId){
-        // 查询详情
+        // 查询详情（新注册用户可能尚未在 tb_user_info 落行，需兜底返回实时关注/粉丝统计）
         UserInfo info = userInfoService.getById(userId);
         if (info == null) {
-            // 没有详情，应该是第一次查看详情
-            return Result.ok();
+            info = new UserInfo();
+            info.setUserId(userId);
+            info.setFans(0);
+            info.setFollowee(0);
         }
+        Long realFollowee = jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT follow_user_id) FROM tb_follow WHERE user_id = ?", Long.class, userId);
+        Long realFans = jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT user_id) FROM tb_follow WHERE follow_user_id = ?", Long.class, userId);
+        int baseFans = info.getFans() == null ? 0 : info.getFans();
+        info.setFollowee(realFollowee == null ? 0 : realFollowee.intValue());
+        info.setFans(baseFans + (realFans == null ? 0 : realFans.intValue()));
         info.setCreateTime(null);
         info.setUpdateTime(null);
         // 返回

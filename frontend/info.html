@@ -1,79 +1,124 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
   <title>Smart Life</title>
-  <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
-  <link href="./css/main.css?v=20261107" rel="stylesheet">
-  <link href="./css/info.css?v=20261107" rel="stylesheet">
-  <link href="./css/orders.css?v=20261203" rel="stylesheet">
-
-  <style type="text/css">
-      .el-tabs--bottom .el-tabs__item.is-bottom:nth-child(2), .el-tabs--bottom .el-tabs__item.is-top:nth-child(2), .el-tabs--top .el-tabs__item.is-bottom:nth-child(2), .el-tabs--top .el-tabs__item.is-top:nth-child(2) {
-          padding-left: 15px;
-      }
-
-      .el-tabs, .el-tab-pane {
-          height: 100%;
-      }
-
-      .el-tabs__header {
-          height: 10%;
-      }
-
-      .el-tabs__content {
-          height: 90%;
-      }
-  </style>
-
+  <link href="./css/main.css?v=20261207d" rel="stylesheet">
+  <link href="./css/info.css?v=20261207d" rel="stylesheet">
+  <link href="./css/orders.css?v=20261207d" rel="stylesheet">
 </head>
 
 <body>
-<div id="app">
-  <div class="header">
-    <div class="header-back-btn" @click="goBack"><i class="el-icon-arrow-left"></i></div>
-    <div class="header-title">个人主页&nbsp;&nbsp;&nbsp;</div>
-  </div>
-  <div class="basic">
-    <div class="basic-icon">
-      <img :src="user.icon || '/imgs/icons/default-icon.png'" alt="">
-    </div>
-    <div class="basic-info">
-      <div class="name">{{user.nickName}}</div>
-      <span>杭州</span>
-      <div class="edit-btn" @click="toEdit">
-        编辑资料
+<div id="app" class="profile-page">
+  <div class="profile-hero">
+    <header class="profile-top profile-top--hero">
+      <button type="button" class="profile-back" aria-label="返回" @click="goBack"><i class="el-icon-arrow-left" aria-hidden="true"></i></button>
+      <h1>我的</h1>
+      <button type="button" class="profile-top-signout" @click="logout" title="退出登录">退出</button>
+    </header>
+    <section v-if="user" class="profile-hero-body" aria-label="本人资料">
+      <img class="profile-avatar" :src="user.icon || '/imgs/icons/default-icon.png'" alt="">
+      <div class="profile-identity">
+        <h2>{{user.nickName}}</h2>
+        <span v-if="info.city" class="profile-city">{{info.city}}</span>
+        <p>{{info.introduce || '点击右侧查看个人基础资料'}}</p>
       </div>
-    </div>
-    <div class="logout-btn" @click="logout">
-      退出登录
-    </div>
+      <a class="profile-pill-btn" href="/info-edit.html">查看资料</a>
+    </section>
   </div>
-  <div class="introduce">
-    <span v-if="info.introduce"></span>
-    <span v-else>添加个人简介，让大家更好的认识你 <i class="el-icon-edit"></i></span>
-  </div>
-  <div class="content">
-    <el-tabs v-model="activeName" @tab-click="handleClick">
-      <el-tab-pane label="我的订单 / 优惠券" name="orders"><order-panel v-if="activeName === 'orders'"></order-panel></el-tab-pane>
+
+  <main class="profile-shell profile-shell--dianping">
+    <section v-if="user" class="profile-stats-card" aria-label="个人数据">
+      <div class="profile-stat">
+        <strong>{{info.fans ?? 0}}</strong>
+        <span>粉丝</span>
+      </div>
+      <div class="profile-stat" @click="openFollowTab">
+        <strong>{{info.followee ?? 0}}</strong>
+        <span>关注</span>
+      </div>
+      <div class="profile-stat" @click="activeName = '1'">
+        <strong>{{blogs.length}}</strong>
+        <span>笔记</span>
+      </div>
+      <button type="button" class="profile-stat profile-stat--btn" @click="doSign">
+        <strong>{{signCount}}天</strong>
+        <span>{{signedToday ? '已连签' : '点我签到'}}</span>
+      </button>
+    </section>
+
+    <section v-if="user" class="profile-shortcut-card" aria-label="常用功能">
+      <button type="button" class="profile-shortcut" @click="openOrders('vouchers')">
+        <span class="profile-shortcut-icon profile-shortcut-icon--orders"><i class="el-icon-tickets" aria-hidden="true"></i></span>
+        <span>我的订单</span>
+      </button>
+      <button type="button" class="profile-shortcut" @click="openOrders('bills')">
+        <span class="profile-shortcut-icon profile-shortcut-icon--bills"><i class="el-icon-wallet" aria-hidden="true"></i></span>
+        <span>到店买单</span>
+      </button>
+      <button type="button" class="profile-shortcut" @click="doSign">
+        <span class="profile-shortcut-icon profile-shortcut-icon--sign"><i class="el-icon-date" aria-hidden="true"></i></span>
+        <span>{{signedToday ? '今日已签' : '每日签到'}}</span>
+      </button>
+      <button type="button" class="profile-shortcut" @click="activeName = '1'">
+        <span class="profile-shortcut-icon profile-shortcut-icon--notes"><i class="el-icon-edit-outline" aria-hidden="true"></i></span>
+        <span>我的笔记</span>
+      </button>
+      <template v-if="caps.merchant || caps.admin">
+        <button type="button" class="profile-shortcut" @click="openOrders('vouchers', '.merchant-panel')">
+          <span class="profile-shortcut-icon profile-shortcut-icon--merchant"><i class="el-icon-s-shop" aria-hidden="true"></i></span>
+          <span>商户核销</span>
+        </button>
+        <button type="button" class="profile-shortcut" @click="openOrders('vouchers', '.batch-panel')">
+          <span class="profile-shortcut-icon profile-shortcut-icon--batch"><i class="el-icon-s-promotion" aria-hidden="true"></i></span>
+          <span>批量发券</span>
+        </button>
+        <button type="button" class="profile-shortcut" @click="openOrders('bills', '.checkout-rules')">
+          <span class="profile-shortcut-icon profile-shortcut-icon--rules"><i class="el-icon-setting" aria-hidden="true"></i></span>
+          <span>优惠规则</span>
+        </button>
+        <button type="button" class="profile-shortcut" v-if="caps.admin" @click="openOrders('bills', '.checkout-rules:last-of-type')">
+          <span class="profile-shortcut-icon profile-shortcut-icon--admin"><i class="el-icon-present" aria-hidden="true"></i></span>
+          <span>平台发券</span>
+        </button>
+      </template>
+    </section>
+
+    <el-tabs class="profile-tabs" v-model="activeName" @tab-click="handleClick">
+      <el-tab-pane label="我的订单 / 优惠券" name="orders">
+        <order-panel v-if="activeName === 'orders'" :initial-mode="orderPanelMode"></order-panel>
+      </el-tab-pane>
       <el-tab-pane label="笔记" name="1">
-        <div v-for="b in blogs" :key="b.id" class="blog-item">
-          <div class="blog-img"><img :src="b.images.split(',')[0]" alt=""></div>
-          <div class="blog-info">
-            <div class="blog-title">{{b.title}}</div>
-            <div class="blog-liked"><img src="/imgs/thumbup.png" alt=""> {{b.liked}}</div>
-            <div class="blog-comments"><i class="el-icon-chat-dot-round"></i> {{b.comments}}</div>
-          </div>
+        <div v-if="blogsStatus === 'loading'" class="profile-notes-state" role="status">正在加载笔记…</div>
+        <el-empty v-else-if="blogsStatus === 'error'" :image-size="72" description="笔记加载失败">
+          <el-button @click="queryBlogs">重新加载</el-button>
+        </el-empty>
+        <el-empty v-else-if="!blogs.length" :image-size="72" description="暂无笔记">
+          <a class="profile-action" href="/blog-edit.html">发布第一篇笔记</a>
+        </el-empty>
+        <div v-else class="profile-note-grid">
+          <a v-for="b in blogs" :key="b.id" class="profile-note" :href="noteUrl(b.id)">
+            <span class="profile-note-cover">
+              <img v-if="b.cover" :src="b.cover" alt="" @error="b.cover = ''">
+              <span v-else>暂无封面</span>
+            </span>
+            <span class="profile-note-content">
+              <strong>{{b.title}}</strong>
+              <span class="profile-note-counts">
+                <span :aria-label="'点赞 ' + (b.liked ?? 0)"><img src="/imgs/thumbup.png" alt=""> {{b.liked ?? 0}}</span>
+                <span :aria-label="'评论 ' + (b.comments ?? 0)"><i class="el-icon-chat-dot-round" aria-hidden="true"></i> {{b.comments ?? 0}}</span>
+              </span>
+            </span>
+          </a>
         </div>
       </el-tab-pane>
-      <el-tab-pane label="评价" name="2">评价</el-tab-pane>
-      <el-tab-pane label="粉丝(0)" name="3">粉丝(0)</el-tab-pane>
-      <el-tab-pane label="关注(0)" name="4">
-        <div class="blog-list" @scroll="onScroll">
+      <el-tab-pane label="关注动态" name="4">
+        <el-empty v-if="!blogs2.length" :image-size="72" description="暂无关注动态，去首页关注感兴趣的达人吧"></el-empty>
+        <div v-else class="blog-list" @scroll="onScroll">
           <div class="blog-box" v-for="b in blogs2" :key="b.id">
             <div class="blog-img2" @click="toBlogDetail(b)"><img :src="b.img" alt=""></div>
             <div class="blog-title">{{b.title}}</div>
@@ -81,11 +126,9 @@
               <div class="blog-user-icon"><img :src="b.icon || '/imgs/icons/default-icon.png'" alt=""></div>
               <div class="blog-user-name">{{b.name}}</div>
               <div class="blog-liked" @click="addLike(b)">
-                <svg t="1646634642977" class="icon" viewBox="0 0 1024 1024" version="1.1"
-                     xmlns="http://www.w3.org/2000/svg" p-id="2187" width="14" height="14">
-                  <path
-                      d="M160 944c0 8.8-7.2 16-16 16h-32c-26.5 0-48-21.5-48-48V528c0-26.5 21.5-48 48-48h32c8.8 0 16 7.2 16 16v448zM96 416c-53 0-96 43-96 96v416c0 53 43 96 96 96h96c17.7 0 32-14.3 32-32V448c0-17.7-14.3-32-32-32H96zM505.6 64c16.2 0 26.4 8.7 31 13.9 4.6 5.2 12.1 16.3 10.3 32.4l-23.5 203.4c-4.9 42.2 8.6 84.6 36.8 116.4 28.3 31.7 68.9 49.9 111.4 49.9h271.2c6.6 0 10.8 3.3 13.2 6.1s5 7.5 4 14l-48 303.4c-6.9 43.6-29.1 83.4-62.7 112C815.8 944.2 773 960 728.9 960h-317c-33.1 0-59.9-26.8-59.9-59.9v-455c0-6.1 1.7-12 5-17.1 69.5-109 106.4-234.2 107-364h41.6z m0-64h-44.9C427.2 0 400 27.2 400 60.7c0 127.1-39.1 251.2-112 355.3v484.1c0 68.4 55.5 123.9 123.9 123.9h317c122.7 0 227.2-89.3 246.3-210.5l47.9-303.4c7.8-49.4-30.4-94.1-80.4-94.1H671.6c-50.9 0-90.5-44.4-84.6-95l23.5-203.4C617.7 55 568.7 0 505.6 0z"
-                      p-id="2188" :fill="b.isLike ? '#ff6633' : '#82848a'"></path>
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                  <path v-if="b.isLike" fill="#ff4d4f" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                  <path v-else fill="none" stroke="#888" stroke-width="1.8" d="M12 20.5l-1.35-1.23C5.8 14.88 2.75 12.1 2.75 8.65c0-2.64 2.08-4.7 4.7-4.7 1.54 0 3.02.72 3.98 1.88L12 6.5l.57-.67c.96-1.16 2.44-1.88 3.98-1.88 2.62 0 4.7 2.06 4.7 4.7 0 3.45-3.05 6.23-7.9 10.62L12 20.5z"/>
                 </svg>
                 {{b.liked}}
               </div>
@@ -94,32 +137,36 @@
         </div>
       </el-tab-pane>
     </el-tabs>
-  </div>
-  <foot-bar :active-btn="4"></foot-bar>
+  </main>
+  <foot-bar :active-btn="activeName === 'orders' ? 3 : 4"></foot-bar>
 </div>
 <script src="./js/vue.js?v=3.5.45"></script>
 <script src="./js/axios.min.js?v=1.21.0"></script>
-<!-- 引入组件库 -->
 <script src="./js/element.js?v=2.14.8"></script>
 <script src="./js/element-locale-zh-cn.js?v=2.14.8"></script>
 <script src="./js/common.js?v=20261203"></script>
-<script src="./js/voucher-batches.js?v=20261113-r2"></script>
-<script src="./js/checkout.js?v=20261203"></script>
-<script src="./js/order-lifecycle.js?v=20261115"></script>
+<script src="./js/voucher-batches.js?v=20261206"></script>
+<script src="./js/checkout.js?v=20261206d"></script>
+<script src="./js/order-lifecycle.js?v=20261207d"></script>
 <script src="./js/bootstrap.js?v=20261113"></script>
-<script src="./js/footer.js?v=20261107"></script>
+<script src="./js/footer.js?v=20261207d"></script>
 <script>
   const app = mountSmartLife({
     el: "#app",
     data: {
       user: "",
-      activeName: window.location.hash === '#orders' ? 'orders' : '1',
+      activeName: (window.location.hash === '#orders' || window.location.hash === '#checkout') ? 'orders' : '1',
+      orderPanelMode: window.location.hash === '#checkout' ? 'bills' : 'vouchers',
       info: {},
+      caps: {merchant: false, admin: false},
+      signCount: 0,
+      signedToday: false,
       blogs: [],
-      blogs2: [], // 关注的人的播客
+      blogsStatus: 'loading',
+      blogs2: [],
       params: {
-        minTime: 0, // 上一次拉取到的时间戳
-        offset: 0, // 偏移量
+        minTime: 0,
+        offset: 0,
       },
       count: 5,
       isReachBottom: false,
@@ -128,13 +175,69 @@
       this.queryUser();
     },
     methods: {
+      openFollowTab() {
+        this.activeName = '4';
+        this.queryBlogsOfFollow(true);
+      },
+      openOrders(mode, selector) {
+        this.orderPanelMode = mode || 'vouchers';
+        this.activeName = 'orders';
+        if (selector) {
+          this.$nextTick(() => {
+            setTimeout(() => {
+              const target = document.querySelector(selector);
+              if (target) {
+                if (target.tagName === 'DETAILS') target.open = true;
+                target.scrollIntoView({behavior: 'smooth', block: 'start'});
+              }
+            }, 120);
+          });
+        }
+      },
+      loadSignCount() {
+        axios.post("/user/sign/count")
+          .then(({data}) => {
+            this.signCount = Number(data) || 0;
+            this.signedToday = this.signCount > 0;
+          })
+          .catch(() => {});
+      },
+      doSign() {
+        axios.post("/user/sign")
+          .then(() => axios.post("/user/sign/count"))
+          .then(({data}) => {
+            this.signCount = Number(data) || 1;
+            this.signedToday = true;
+            this.$message.success("今日签到成功，本月已连续签到 " + this.signCount + " 天");
+          })
+          .catch(err => this.$message.error(err));
+      },
+      loadCapabilities() {
+        axios.get("/checkout/capabilities")
+          .then(({data}) => {
+            if (data) {
+              this.caps = {merchant: !!data.merchant, admin: !!data.admin};
+            }
+          })
+          .catch(() => {});
+      },
       load() {
         this.count += 2;
       },
       queryBlogs() {
-        axios.get("/blog/of/me")
-          .then(({data}) => this.blogs = data)
-          .catch(this.$message.error)
+        this.blogsStatus = 'loading';
+        return axios.get('/blog/of/me')
+          .then(({data}) => {
+            this.blogs = (data || []).map(b => ({...b, cover: (b.images || '').split(',')[0]}));
+            this.blogsStatus = 'ready';
+          })
+          .catch(() => { this.blogsStatus = 'error'; });
+      },
+      noteUrl(id) {
+        return '/blog-detail.html?id=' + encodeURIComponent(id);
+      },
+      toBlogDetail(b) {
+        location.href = this.noteUrl(b.id);
       },
       queryBlogsOfFollow(clear) {
         if (clear) {
@@ -150,26 +253,24 @@
               return;
             }
             let {list, ...params} = data;
-            list.forEach(b => b.img = b.images.split(",")[0])
+            list.forEach(b => b.img = (b.images || '').split(",")[0]);
             this.blogs2 = clear ? list : this.blogs2.concat(list);
             this.params = params;
           })
-          .catch(e => console.log(e))
+          .catch(e => console.log(e));
       },
       queryUser() {
-        // 查询用户信息
         axios.get("/user/me")
           .then(({data}) => {
-            // 保存用户
             this.user = data;
-            // 查询用户详情
             this.queryUserInfo();
-            // 查询用户笔记
             this.queryBlogs();
+            this.loadSignCount();
+            this.loadCapabilities();
           })
-          .catch(err => {
-            location.href = "login.html"
-          })
+          .catch(() => {
+            location.href = "login.html";
+          });
       },
       goBack() {
         history.back();
@@ -178,29 +279,22 @@
         axios.get("/user/info/" + this.user.id)
           .then(({data}) => {
             if (!data) {
-              return
+              return;
             }
-            // 保存用户详情
             this.info = data;
-            // 保存到本地
-            sessionStorage.setItem("userInfo", JSON.stringify(data))
+            sessionStorage.setItem("userInfo", JSON.stringify(data));
           })
           .catch(err => {
             this.$message.error(err);
-          })
-      },
-      toEdit() {
-        location.href = 'info-edit.html'
+          });
       },
       logout() {
         axios.post("/user/logout")
           .then(() => {
-            // 清理session
             util.clearLogin();
-            // 跳转
-            location.href = "/"
+            location.href = "/";
           })
-          .catch(this.$message.error)
+          .catch(this.$message.error);
       },
       handleClick(r) {
         if (r.props.name === '4') {
@@ -209,12 +303,12 @@
       },
       addLike(b) {
         axios.put("/blog/like/" + b.id)
-          .then(({data}) => {
+          .then(() => {
             this.queryBlogById(b);
           })
           .catch(err => {
-            this.$message.error(err)
-          })
+            this.$message.error(err);
+          });
       },
       queryBlogById(b) {
         axios.get("/blog/" + b.id)
@@ -223,23 +317,20 @@
             b.isLike = data.isLike;
           })
           .catch(() => {
-            this.$message.error
             b.liked++;
-          })
+          });
       },
       onScroll(e) {
         let scrollTop = e.target.scrollTop;
         let offsetHeight = e.target.offsetHeight;
         let scrollHeight = e.target.scrollHeight;
         if (scrollTop === 0) {
-          // 到顶部了，查询一次
           this.queryBlogsOfFollow(true);
         } else if (scrollTop + offsetHeight + 1 > scrollHeight && !this.isReachBottom) {
-          this.isReachBottom = true
-          // 再次查询下一页数据
+          this.isReachBottom = true;
           this.queryBlogsOfFollow();
         } else {
-          this.isReachBottom = false
+          this.isReachBottom = false;
         }
       }
     },

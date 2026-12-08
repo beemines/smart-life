@@ -21,6 +21,7 @@ public class VoucherServiceImpl extends ServiceImpl<VoucherMapper,Voucher> imple
     @Resource private VoucherPublication publication;
     @Resource private ShopPermission permission;
     @Override public Result queryVoucherOfShop(Long shopId){return Result.ok(getBaseMapper().queryVoucherOfShop(shopId));}
+    @Override public Result queryActiveSeckillVouchers(){return Result.ok(getBaseMapper().queryActiveSeckillVouchers());}
     @Override
     @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public void addVoucher(Voucher voucher) {

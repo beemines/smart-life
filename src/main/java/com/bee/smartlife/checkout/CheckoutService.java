@@ -119,6 +119,7 @@ public class CheckoutService {
     ObjectNode snapshot=(ObjectNode)quote.deepCopy();snapshot.put("paidAt",now.toString());
     snapshot.set("calculation",calculation(computed));writeSelection(snapshot,vouchers,computed);
     jdbc.update("UPDATE tb_checkout_bill SET state='PAID',settlement_json=?,paid_at=? WHERE id=?",json(snapshot),time,id);
+    lifecycle.adjustShopSold(row.get("shop_id"),1);
     return view(read(id),false);
   }
 
@@ -165,9 +166,10 @@ public class CheckoutService {
     LocalDateTime now=lifecycle.now();
     for(long voucher:vouchers){jdbc.update("UPDATE tb_voucher_order SET status=2,use_time=NULL WHERE id=?",voucher);jdbc.update("DELETE FROM tb_checkout_voucher_use WHERE order_id=? AND bill_id=?",voucher,id);}
     if(platform!=null)jdbc.update("UPDATE tb_checkout_coupon SET used_bill_id=NULL WHERE id=?",platform);
-    var result=new LinkedHashMap<String,Object>();result.put("refundAmount",refund);result.put("voucherId",vouchers.size()==1?vouchers.getFirst().toString():null);result.put("voucherIds",vouchers.stream().map(v->v.toString()).toList());result.put("platformId",platform==null?null:platform.toString());result.put("note","仅退尚未退回的模拟补付款；券期限不延长，原购券款不在此退款");
+    var result=new LinkedHashMap<String,Object>();result.put("refundAmount",refund);result.put("voucherId",vouchers.size()==1?vouchers.getFirst().toString():null);result.put("voucherIds",vouchers.stream().map(v->v.toString()).toList());result.put("platformId",platform==null?null:platform.toString());result.put("note","仅退尚未退回的实付余额；券期限不延长，原购券款不在此退款");
     jdbc.update("INSERT INTO tb_checkout_reversal(bill_id,actor_user_id,reason,refund_amount,result_json,created_at) VALUES (?,?,?,?,?,?)",id,permission.currentUser(),reason,refund,json(result),now);
     jdbc.update("UPDATE tb_checkout_bill SET state='REVERSED',reversed_at=? WHERE id=?",now,id);
+    lifecycle.adjustShopSold(row.get("shop_id"),-1);
     return view(read(id),true);
   }
 

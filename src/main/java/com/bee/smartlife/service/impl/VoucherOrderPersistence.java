@@ -94,6 +94,11 @@ public class VoucherOrderPersistence {
             failures.update(null, new UpdateWrapper<VoucherOrderFailure>().eq("order_id", order.getId())
                     .set("compensation_status", "manual"));
             updateRequest(order.getId(), "REVIEW", reason.name());
+        } else if (result == 1 || result == 2 || result == 6 || result == 7 || result == 8) {
+            // Pre-reservation rejection in seckill.lua never decremented stock or claimed ownership for this orderId.
+            failures.update(null, new UpdateWrapper<VoucherOrderFailure>().eq("order_id", order.getId())
+                    .set("compensation_status", "done"));
+            updateRequest(order.getId(), "REJECTED", reason.name());
         }
         return rejected;
     }

@@ -8,9 +8,9 @@
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
 
-  <link href="./css/shop-detail.css?v=20261111" rel="stylesheet">
-  <link href="./css/main.css?v=20261107" rel="stylesheet">
-  <link href="./css/orders.css?v=20261203" rel="stylesheet">
+  <link href="./css/main.css?v=20261206m" rel="stylesheet">
+  <link href="./css/shop-detail.css?v=20261207r" rel="stylesheet">
+  <link href="./css/orders.css?v=20261206m" rel="stylesheet">
 
   <style type="text/css">
 
@@ -20,8 +20,8 @@
 <div id="app">
   <div class="header">
     <div class="header-back-btn" @click="goBack"><i class="el-icon-arrow-left"></i></div>
-    <div class="header-title"></div>
-    <div class="header-share">...</div>
+    <div class="header-title">商户详情</div>
+    <div class="header-share" @click="shareShop">...</div>
   </div>
   <div class="top-bar"></div>
   <div class="shop-info-box">
@@ -34,12 +34,6 @@
       ></el-rate>
       <span>{{shop.comments}}条</span>
     </div>
-    <div class="shop-rate-info"> 口味:4.9  环境:4.8  服务:4.7 </div>
-    <div class="shop-rank">
-      <img src="/imgs/bd.png" width="63" height="20" alt="">
-      <span>拱墅区好评榜第3名</span>
-      <div><i class="el-icon-arrow-right"></i></div>
-    </div>
     <div class="shop-images">
       <div v-for="(s,i) in shop.images" :key="i">
         <img :src="s" alt="">
@@ -49,8 +43,8 @@
       <div><i class="el-icon-map-location"></i></div>
       <span>{{shop.address}}</span>
       <div style="width: 10px; flex-grow: 2; text-align: center; color: #e1e2e3">|</div>
-      <div style="margin: 0 5px"><img src="https://p0.meituan.net/travelcube/bf684aa196c870810655e45b1e52ce843484.png@24w_16h_40q" alt=""></div>
-      <div><img src="https://p0.meituan.net/travelcube/9277ace32123e0c9f59dedf4407892221566.png@24w_24h_40q" alt=""></div>
+      <div style="margin: 0 8px; color: #409eff; font-size: 18px; cursor: pointer" @click="addressAction('导航')"><i class="el-icon-position" aria-hidden="true"></i></div>
+      <div style="color: #ff6633; font-size: 18px; cursor: pointer" @click="addressAction('电话')"><i class="el-icon-phone-outline" aria-hidden="true"></i></div>
     </div>
   </div>
   <div class="shop-divider"></div>
@@ -58,7 +52,6 @@
     <span><i class="el-icon-watch"></i></span>
     <div>营业时间</div>
     <div>{{shop.openHours}}</div>
-    <span class="line-right">查看详情 <i class="el-icon-arrow-right"></i></span>
   </div>
   <div class="shop-divider"></div>
   <div class="shop-voucher">
@@ -67,6 +60,7 @@
       <span class="voucher-icon">券</span>
       <span style="font-weight: bold;">代金券</span>
     </div>
+    <p v-if="!vouchers.some(v => !isEnd(v))">暂无可用代金券</p>
     <template v-for="v in vouchers" :key="v.id">
     <div class="voucher-box" v-if="!isEnd(v)">
       <div class="voucher-circle">
@@ -77,7 +71,7 @@
       <div class="voucher-left">
         <div class="voucher-title">{{v.title}}</div>
         <div class="voucher-subtitle">{{v.subTitle}}</div>
-        <div class="voucher-price"><div>￥ {{util.formatPrice(v.payValue)}}</div>  <span>{{(v.payValue*10)/v.actualValue}}折</span></div>
+        <div class="voucher-price"><div>￥ {{util.formatPrice(v.payValue)}}</div>  <span>{{Number(((v.payValue * 10) / v.actualValue).toFixed(1))}}折</span></div>
       </div>
       <div class="voucher-right">
         <div v-if="v.type" class="seckill-box">
@@ -86,12 +80,12 @@
           <div class="seckill-stock">剩余 <span>{{v.stock}}</span> 张</div>
           <div class="seckill-time">{{formatTime(v)}}</div>
         </div>
-        <div class="voucher-btn" v-else>抢购</div>
+        <button type="button" class="voucher-btn" v-else @click="ordinaryVoucherTip">到店使用</button>
       </div>
     </div>
     <div v-if="v.type && orderStates[v.id]" class="order-result" :class="'order-result--' + orderStates[v.id].state" role="status" aria-live="polite">
       <strong>{{orderTitle(orderStates[v.id].state)}}</strong>
-      <p>{{orderStates[v.id].message}}</p>
+      <p v-if="orderStates[v.id].message && orderStates[v.id].message !== orderTitle(orderStates[v.id].state)">{{orderStates[v.id].message}}</p>
       <small v-if="orderStates[v.id].orderId">订单号：{{orderStates[v.id].orderId}}</small>
       <a v-if="orderStates[v.id].state === 'CREATED'" href="/info.html#orders">查看我的订单 / 支付</a>
       <button v-if="orderStates[v.id].canContinue" type="button" class="order-continue" @click="continueOrder(v)">继续查询</button>
@@ -99,51 +93,44 @@
     </template>
   </div>
   <div class="shop-divider"></div>
-  <div class="shop-comments">
+  <div v-if="shop.id" class="shop-comments">
     <div class="comments-head">
-      <div>网友评价 <span>（119）</span></div>
-      <div><i class="el-icon-arrow-right"></i></div>
+      <div>网友评价（{{shop.comments ?? 0}}）</div>
+      <span>精选前 5 条带图评价</span>
     </div>
-    <div class="comment-tags">
-      <div class="tag">味道赞(19)</div>
-      <div class="tag">牛肉赞(16)</div>
-      <div class="tag">菜品不错(11)</div>
-      <div class="tag">回头客(4)</div>
-      <div class="tag">分量足(4)</div>
-      <div class="tag">停车方便(3)</div>
-      <div class="tag">海鲜棒(3)</div>
-      <div class="tag">饮品赞(3)</div>
-      <div class="tag">朋友聚餐(6)</div>
-    </div>
-    <div class="comment-list">
-      <div class="comment-box" v-for="i in 3" :key="i">
-        <div class="comment-icon">
-          <img src="https://p0.meituan.net/userheadpicbackend/57e44d6eba01aad0d8d711788f30a126549507.jpg%4048w_48h_1e_1c_1l%7Cwatermark%3D0" alt="">
-        </div>
+    <div v-if="!reviews.length" class="comments-empty">暂无网友评价</div>
+    <div v-else class="comment-list">
+      <article class="comment-box" v-for="c in reviews" :key="c.id">
+        <a class="comment-icon" :href="'/other-info.html?id=' + encodeURIComponent(c.userId)">
+          <img :src="c.icon || '/imgs/icons/default-icon.png'" alt="">
+        </a>
         <div class="comment-info">
-          <div class="comment-user">叶小乙 <span>Lv5</span></div>
-          <div style="display: flex;">
-            打分
-            <el-rate disabled :model-value="4.5" ></el-rate>
+          <div class="comment-top">
+            <a class="comment-user" :href="'/other-info.html?id=' + encodeURIComponent(c.userId)">{{c.nickName || '点评用户'}}</a>
+            <span class="comment-date">{{formatReviewDate(c.createTime)}}</span>
           </div>
-          <div style="padding: 5px 0; font-size: 14px">
-            某平台上买的券，价格可以当工作餐吃，虽然价格便宜，但是这家店一点都没有...
+          <div class="comment-rate">
+            <el-rate disabled :model-value="(c.rating || 50)/10" size="small"></el-rate>
+            <span>{{((c.rating || 50)/10).toFixed(1)}}分</span>
           </div>
-          <div class="comment-images">
-            <img src="https://qcloud.dpfile.com/pc/6T7MfXzx7USPIkSy7jzm40qZSmlHUF2jd-FZUL6WpjE9byagjLlrseWxnl1LcbuSGybIjx5eX6WNgCPvcASYAw.jpg" alt="">
-            <img src="https://qcloud.dpfile.com/pc/sZ5q-zgglv4VXEWU71xCFjnLM_jUHq-ylq0GKivtrz3JksWQ1f7oBWZsxm1DWgcaGybIjx5eX6WNgCPvcASYAw.jpg" alt="">
-            <img src="https://qcloud.dpfile.com/pc/xZy6W4NwuRFchlOi43DVLPFsx7KWWvPqifE1JTe_jreqdsBYA9CFkeSm2ZlF0OVmGybIjx5eX6WNgCPvcASYAw.jpg" alt="">
-            <img src="https://qcloud.dpfile.com/pc/xZy6W4NwuRFchlOi43DVLPFsx7KWWvPqifE1JTe_jreqdsBYA9CFkeSm2ZlF0OVmGybIjx5eX6WNgCPvcASYAw.jpg" alt="">
+          <p class="comment-text">{{c.content}}</p>
+          <div v-if="c.imageList.length" class="comment-images">
+            <el-image
+              v-for="(img, idx) in c.imageList"
+              :key="idx"
+              class="comment-photo"
+              :src="img"
+              :preview-src-list="c.imageList"
+              :initial-index="idx"
+              fit="cover"
+              preview-teleported
+            ></el-image>
           </div>
-          <div>
-            浏览641 &nbsp;&nbsp;&nbsp;&nbsp;评论5
+          <div class="comment-meta">
+            <span><i class="el-icon-thumb" aria-hidden="true"></i> {{c.liked || 0}} 人觉得有用</span>
           </div>
         </div>
-      </div>
-      <div style="display: flex; justify-content: space-between;padding: 15px 0; border-top: 1px solid #f1f1f1; margin-top: 10px;">
-        <div>查看全部119条评价</div>
-        <div><i class="el-icon-arrow-right"></i></div>
-      </div>
+      </article>
     </div>
   </div>
   <div class="shop-divider"></div>
@@ -157,7 +144,7 @@
 <script src="./js/element.js?v=2.14.8"></script>
 <script src="./js/element-locale-zh-cn.js?v=2.14.8"></script>
 <script src="./js/common.js?v=20261203"></script>
-<script src="./js/checkout.js?v=20261203"></script>
+<script src="./js/checkout.js?v=20261206"></script>
 <script src="./js/bootstrap.js?v=20261107"></script>
 <script src="./js/order-request.js?v=20261111"></script>
 <script>
@@ -169,23 +156,45 @@
       util,
       shop: {},
       vouchers: [],
+      reviews: [],
       orderStates: {},
       orderClient: null
     },
     created() {
-      this.orderClient = SmartLifeOrderClient.create({http: axios, storage: sessionStorage,
-        sessionKey: util.orderSessionKey(), onChange: (id, status) => { this.orderStates[id] = status; }});
-      // 获取参数
       let shopId = util.getUrlParam("id");
-      // 查询酒店信息
+      this.orderClient = SmartLifeOrderClient.create({http: axios, storage: sessionStorage,
+        sessionKey: util.orderSessionKey(), onChange: (id, status) => {
+          const prev = this.orderStates[id]?.state;
+          this.orderStates[id] = status;
+          if (status?.state === 'CREATED' && prev !== 'CREATED') {
+            this.refreshVouchersOnly(shopId);
+          }
+        }});
+      // 查询商户信息
       this.queryShopById(shopId);
       // 查询优惠券信息
       this.queryVoucher(shopId);
+      // 查询精选前5条带图评价
+      if (this.queryShopReviews) this.queryShopReviews(shopId);
     },
     beforeUnmount() { this.orderClient.dispose(); },
     methods: {
       goBack() {
         history.back();
+      },
+      shareShop() {
+        this.$message.info("商户分享功能暂未开放");
+      },
+      addressAction(kind) {
+        this.$message.info("商户" + kind + "功能暂未开放");
+      },
+      ordinaryVoucherTip() {
+        this.$message.info("普通代金券无需抢购，请到店消费时直接出示或使用到店买单");
+      },
+      refreshVouchersOnly(shopId) {
+        axios.get("/voucher/list/" + shopId)
+          .then(({data}) => { this.vouchers = data; })
+          .catch(() => {});
       },
       queryShopById(shopId) {
         axios.get("/shop/" + shopId)
@@ -203,13 +212,35 @@
         })
         .catch(this.$message.error)
       },
+      queryShopReviews(shopId) {
+        axios.get("/blog-comments/shop/" + shopId + "?limit=5")
+          .then(({data}) => {
+            this.reviews = (data || []).map(r => ({
+              ...r,
+              imageList: (r.images || '').split(',').map(s => s.trim()).filter(Boolean)
+            }));
+          })
+          .catch(() => {});
+      },
+      formatReviewDate(ts) {
+        if (!ts) return '';
+        const d = new Date(ts);
+        if (isNaN(d.getTime())) return '';
+        return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+      },
       formatTime(v){
         let b = new Date(v.beginTime);
         let e = new Date(v.endTime);
-        return b.getMonth() + 1 + "月" + b.getDate() + "日 "
-          +  b.getHours() + ":" + this.formatMinutes(b.getMinutes())
-          + " ~ "/*  + e.getMonth() + 1 + "月" + e.getDate() + "日 " */
-          +  e.getHours() + ":" + this.formatMinutes(e.getMinutes());
+        const sameYear = b.getFullYear() === e.getFullYear();
+        const sameDay = sameYear && b.getMonth() === e.getMonth() && b.getDate() === e.getDate();
+        const startText = (sameYear ? '' : b.getFullYear() + '年') + (b.getMonth() + 1) + "月" + b.getDate() + "日 "
+          + b.getHours() + ":" + this.formatMinutes(b.getMinutes());
+        if (sameDay) {
+          return startText + " ~ " + e.getHours() + ":" + this.formatMinutes(e.getMinutes());
+        }
+        const endText = (sameYear ? '' : e.getFullYear() + '年') + (e.getMonth() + 1) + "月" + e.getDate() + "日 "
+          + e.getHours() + ":" + this.formatMinutes(e.getMinutes());
+        return startText + " ~ " + endText;
       },
       formatMinutes(m){
         if(m < 10) m = "0" + m

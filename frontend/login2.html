@@ -4,10 +4,11 @@
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
   <title>Smart Life</title>
-  <link href="./css/login.css?v=20261107" rel="stylesheet">
   <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
+  <link href="./css/main.css?v=20261206m" rel="stylesheet">
+  <link href="./css/login.css?v=20261206m" rel="stylesheet">
 
   <style type="text/css">
       .el-radio__input.is-checked .el-radio__inner {
@@ -28,25 +29,27 @@
     </div>
     <div class="content">
       <div class="login-form">
+        <div style="margin-bottom: 10px; padding: 8px 10px; border-radius: 6px; background: #fff7ed; color: #9a3412; font-size: 13px; line-height: 1.5;">
+          当前仅支持手机验证码快捷登录，请点击下方「验证码登录」进入。
+        </div>
         <el-input placeholder="请输入手机号" v-model="form.phone">
         </el-input>
         <div style="height: 5px"></div>
-        <el-input placeholder="请输入密码" v-model="form.password">
+        <el-input type="password" show-password placeholder="请输入密码" v-model="form.password">
         </el-input>
-        <div style="text-align: center; color: #8c939d;margin: 5px 0"><a href="javascript:void(0)">忘记密码</a></div>
+        <div style="text-align: center; color: #8c939d;margin: 5px 0"><a href="javascript:void(0)" @click="forgotPassword">忘记密码</a></div>
         <el-button @click="login" style="width: 100%; background-color:#f63; color: #fff;">登录</el-button>
         <div style="text-align: right; color:#333333; margin: 5px 0"><a href="/login.html">验证码登录</a></div>
       </div>
-      <div class="login-radio">
-        <div>
-          <input type="radio" name="readed" v-model="radio" value="1">
-          <label for="readed"></label>
-        </div>
-        <div>我已阅读并同意
-          <a href="javascript:void(0)">
-          《Smart Life用户服务协议》</a>、
+      <div class="login-agreement">
+        <label class="login-agreement__target" for="login-consent">
+          <input type="checkbox" id="login-consent" v-model="agreedToTerms" aria-labelledby="login-agreement-text">
+        </label>
+        <div id="login-agreement-text" class="login-agreement__text">
+          <label for="login-consent">我已阅读并同意</label>
+          <a href="javascript:void(0)">《Smart Life用户服务协议》</a>、
           <a href="javascript:void(0)">《隐私政策》</a>
-          等，接受免除或者限制责任、诉讼管辖约定等粗体标示条款
+          <label for="login-consent">等，接受免除或者限制责任、诉讼管辖约定等粗体标示条款</label>
         </div>
       </div>
     </div>
@@ -64,13 +67,13 @@
   const app = mountSmartLife({
     el: "#app",
     data: {
-      radio: "",
+      agreedToTerms: false,
       form:{
       }
     },
     methods: {
       login(){
-        if(!this.radio){
+        if(!this.agreedToTerms){
           this.$message.error("请先确认阅读用户协议！");
           return;
         }
@@ -88,6 +91,9 @@
       },
       goBack(){
         history.back();
+      },
+      forgotPassword(){
+        this.$message.info("当前仅支持手机验证码登录，请使用验证码快捷登录");
       }
     }
   })

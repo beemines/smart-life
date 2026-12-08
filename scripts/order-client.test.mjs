@@ -131,7 +131,7 @@ test('actual login rotates the opaque order session namespace',async()=>{
   const html=readFileSync(new URL('../frontend/login.html',import.meta.url),'utf8');
   const inline=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match=>match[1]).find(script=>script.includes('mountSmartLife'));
   vm.runInContext(inline,h.context);
-  h.getConfig().methods.login.call({radio:true,form:{phone:'13900000000',code:'123456'},$message:{error:assert.fail}});
+  h.getConfig().methods.login.call({agreedToTerms:true,form:{phone:'13900000000',code:'123456'},$message:{error:assert.fail}});
   await Promise.resolve();await Promise.resolve();
   assert.equal(storage.get('token'),'new-bearer');
   assert.notEqual(storage.get('smartlife:order-session'),'old-session');

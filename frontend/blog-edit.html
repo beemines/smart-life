@@ -7,8 +7,8 @@
   <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
-  <link href="./css/main.css?v=20261107" rel="stylesheet">
-  <link href="./css/blog-edit.css?v=20261107" rel="stylesheet">
+  <link href="./css/main.css?v=20261207d" rel="stylesheet">
+  <link href="./css/blog-edit.css?v=20261207d" rel="stylesheet">
 
   <style type="text/css">
 
@@ -26,11 +26,11 @@
   <div class="upload-box">
     <input type="file" @change="fileSelected" name="file" ref="fileInput" accept="image/png,image/jpeg" style="display: none">
     <div class="upload-btn" @click="openFileDialog">
-      <i class="el-icon-camera"></i>
-      <div style="font-size: 12px;line-height: 12px">上传照片</div>
+      <i class="el-icon-plus"></i>
+      <div style="font-size: 11px;line-height: 12px">添加图片</div>
     </div>
     <div class="pic-list">
-      <div class="pic-box" v-for="(f,i) in fileList" :key="i">
+      <div class="pic-box" v-for="(f,i) in fileList" :key="f">
         <img :src="'/imgs' + f" alt="">
         <i class="el-icon-close" @click="deletePic(i)"></i>
       </div>
@@ -44,9 +44,12 @@
   </div>
   <div class="divider"></div>
   <div class="blog-shop" @click="showDialog=true">
-    <div class="shop-left">关联商户</div>
-    <div v-if="selectedShop.name">{{selectedShop.name}}</div>
+    <div class="shop-left"><i class="el-icon-location-outline" style="margin-right:4px;color:#ff6633"></i>关联商户</div>
+    <div v-if="selectedShop.name" class="shop-selected-name">{{selectedShop.name}}</div>
     <div v-else>去选择&nbsp;<i class="el-icon-arrow-right"></i></div>
+  </div>
+  <div class="blog-publish-bar">
+    <button type="button" class="blog-publish-btn" @click="submitBlog">发布笔记</button>
   </div>
   <div class="mask" v-show="showDialog" @click="showDialog=false"></div>
 
@@ -54,18 +57,20 @@
     <div class="shop-dialog" v-show="showDialog">
       <div class="blog-shop">
         <div class="shop-left">关联商户</div>
+        <button type="button" class="shop-dialog-close" @click="showDialog=false">关闭</button>
       </div>
       <div class="search-bar">
-        <div class="city-select">杭州 <i class="el-icon-arrow-down"></i></div>
         <div class="search-input">
           <i class="el-icon-search" @click="queryShops"></i>
-          <input v-model="shopName" type="text" placeholder="搜索商户名称">
+          <input v-model="shopName" type="text" placeholder="搜索商户名称" @keyup.enter="queryShops" @input="queryShops">
         </div>
+        <button type="button" class="shop-search-btn" @click="queryShops">搜索</button>
       </div>
       <div class="shop-list">
-        <div v-for="s in shops" class="shop-item" @click="selectShop(s)">
+        <el-empty v-if="!shops.length" :image-size="64" description="未找到匹配商户"></el-empty>
+        <div v-for="s in shops" :key="s.id" class="shop-item" @click="selectShop(s)">
           <div class="shop-name">{{s.name}}</div>
-          <div>{{s.area}}</div>
+          <div class="shop-area-text">{{s.area}}</div>
         </div>
       </div>
     </div>
@@ -78,7 +83,7 @@
 <script src="./js/element-locale-zh-cn.js?v=2.14.8"></script>
 <script src="./js/common.js?v=20261111-p1"></script>
 <script src="./js/bootstrap.js?v=20261107"></script>
-<script src="./js/footer.js?v=20261107"></script>
+<script src="./js/footer.js?v=20261204"></script>
 <script>
 
   const app = mountSmartLife({
@@ -100,8 +105,9 @@
     },
     methods: {
       queryShops() {
-        axios.get("/shop/of/name?name=" + this.shopName)
-          .then(({data}) => this.shops = data)
+        const keyword = (this.shopName || '').trim();
+        axios.get("/shop/of/name?name=" + encodeURIComponent(keyword))
+          .then(({data}) => this.shops = data || [])
           .catch(this.$message.error)
       },
       selectShop(s) {
@@ -109,7 +115,23 @@
         this.showDialog = false;
       },
       submitBlog() {
+        const title = (this.params.title || '').trim();
+        const content = (this.params.content || '').trim();
+        if (!title) {
+          this.$message.error("请填写笔记标题");
+          return;
+        }
+        if (!content) {
+          this.$message.error("请填写笔记正文");
+          return;
+        }
+        if (!this.selectedShop || !this.selectedShop.id) {
+          this.$message.error("请选择关联商户");
+          return;
+        }
         let {...data} = this.params;
+        data.title = title;
+        data.content = content;
         data.images = this.fileList.map(name => '/imgs' + name).join(",");
         data.shopId = this.selectedShop.id;
         axios.post("/blog", data)
@@ -120,8 +142,10 @@
         this.$refs.fileInput.click();
       },
       fileSelected() {
-        let file = this.$refs.fileInput.files[0];
+        const input = this.$refs.fileInput;
+        let file = input && input.files && input.files[0];
         if (!file) return;
+        if (input) input.value = '';
         let formData = new FormData();
         formData.append("file", file);
         axios

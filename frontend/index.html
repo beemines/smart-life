@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
@@ -7,102 +7,309 @@
   <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
-
-  <link href="./css/index.css?v=20261107" rel="stylesheet">
-  <link href="./css/main.css?v=20261107" rel="stylesheet">
-
-  <style type="text/css">
-      .el-input__inner {
-          border-radius: 20px;
-      }
-  </style>
+  <link href="./css/main.css?v=20261207d" rel="stylesheet">
+  <link href="./css/index.css?v=20261207d" rel="stylesheet">
 </head>
 <body>
-<div id="app">
+<div id="app" class="home-page">
   <div class="search-bar">
-    <div class="city-btn">杭州 <i class="el-icon-arrow-down"></i></div>
-    <div class="search-input">
-      <el-input size="small" placeholder="请输入商户名、地点">
-        <template #prefix><i class="el-input__icon el-icon-search"></i></template>
-      </el-input>
-    </div>
-    <div class="header-icon" @click="toPage(4)"><i class="el-icon-user"></i></div>
+    <div class="city-btn">杭州<i class="el-icon-arrow-down" aria-hidden="true"></i></div>
+    <form id="shop-search" class="search-input" role="search" @submit.prevent="searchShops">
+      <i class="el-icon-search search-prefix-icon" aria-hidden="true"></i>
+      <input v-model="shopQuery" type="search" class="search-field" maxlength="80" placeholder="搜索商户、美食、火锅..." aria-label="商户名">
+      <button type="submit" class="search-action">搜索</button>
+    </form>
+    <button type="button" class="sign-badge-btn" :class="{'is-signed': signedToday}" @click="doSign" :title="signCount > 0 ? '已连续签到 ' + signCount + ' 天' : '每日签到'">
+      <i :class="signedToday ? 'el-icon-circle-check' : 'el-icon-date'" aria-hidden="true"></i>
+      <span>{{signedToday ? '已签' : '签到'}}</span>
+    </button>
+    <a class="header-icon" href="/info.html" aria-label="个人中心"><i class="el-icon-user" aria-hidden="true"></i></a>
   </div>
-  <div class="type-list">
-    <div class="type-box" v-for="t in types" :key="t.id" @click="toShopList(t.id, t.name)">
-      <div class="type-view"><img :src="'/imgs/' + t.icon" alt=""></div>
-      <div class="type-text">{{t.name}}</div>
-    </div>
-  </div>
+
   <div class="blog-list" @scroll="onScroll">
-    <div class="blog-box" v-for="b in blogs" :key="b.id">
-      <div class="blog-img" @click="toBlogDetail(b)"><img :src="b.img" alt=""></div>
-      <div class="blog-title">{{b.title}}</div>
-      <div class="blog-foot">
-        <div class="blog-user-icon"><img :src="b.icon || '/imgs/icons/default-icon.png'" alt=""></div>
-        <div class="blog-user-name">{{b.name}}</div>
-        <div class="blog-liked" @click="addLike(b)">
-          <svg t="1646634642977" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="2187" width="14" height="14">
-            <path d="M160 944c0 8.8-7.2 16-16 16h-32c-26.5 0-48-21.5-48-48V528c0-26.5 21.5-48 48-48h32c8.8 0 16 7.2 16 16v448zM96 416c-53 0-96 43-96 96v416c0 53 43 96 96 96h96c17.7 0 32-14.3 32-32V448c0-17.7-14.3-32-32-32H96zM505.6 64c16.2 0 26.4 8.7 31 13.9 4.6 5.2 12.1 16.3 10.3 32.4l-23.5 203.4c-4.9 42.2 8.6 84.6 36.8 116.4 28.3 31.7 68.9 49.9 111.4 49.9h271.2c6.6 0 10.8 3.3 13.2 6.1s5 7.5 4 14l-48 303.4c-6.9 43.6-29.1 83.4-62.7 112C815.8 944.2 773 960 728.9 960h-317c-33.1 0-59.9-26.8-59.9-59.9v-455c0-6.1 1.7-12 5-17.1 69.5-109 106.4-234.2 107-364h41.6z m0-64h-44.9C427.2 0 400 27.2 400 60.7c0 127.1-39.1 251.2-112 355.3v484.1c0 68.4 55.5 123.9 123.9 123.9h317c122.7 0 227.2-89.3 246.3-210.5l47.9-303.4c7.8-49.4-30.4-94.1-80.4-94.1H671.6c-50.9 0-90.5-44.4-84.6-95l23.5-203.4C617.7 55 568.7 0 505.6 0z" p-id="2188" :fill="b.isLike ? '#ff6633' : '#82848a'"></path>
-          </svg>
-          {{b.liked}}
+    <div class="type-list">
+      <button type="button" class="type-box" v-for="t in types" :key="t.id" @click="toShopList(t.id, t.name)">
+        <span class="type-view">
+          <img v-if="t.icon" :src="'/imgs/' + t.icon" alt="">
+          <i v-else class="el-icon-menu category-fallback" aria-hidden="true"></i>
+        </span>
+        <span class="type-text">{{t.name}}</span>
+      </button>
+    </div>
+
+    <div class="promo-tiles" aria-label="热门功能入口">
+      <button type="button" class="promo-tile" @click="openSeckillModal">
+        <strong>限时秒杀</strong>
+        <small>全站热抢</small>
+        <span class="promo-tile-badge promo-tile-badge--seckill"><i class="el-icon-tickets" aria-hidden="true"></i></span>
+      </button>
+      <button type="button" class="promo-tile" @click="toCheckout">
+        <strong>到店买单</strong>
+        <small>多券叠加</small>
+        <span class="promo-tile-badge promo-tile-badge--checkout"><i class="el-icon-wallet" aria-hidden="true"></i></span>
+      </button>
+      <button type="button" class="promo-tile" @click="toTopRank">
+        <strong>高分榜单</strong>
+        <small>口碑排行</small>
+        <span class="promo-tile-badge promo-tile-badge--rank"><i class="el-icon-trophy" aria-hidden="true"></i></span>
+      </button>
+      <button type="button" class="promo-tile" @click="doSign">
+        <strong>每日签到</strong>
+        <small>{{signCount > 0 ? '连签' + signCount + '天' : '打卡记录'}}</small>
+        <span class="promo-tile-badge promo-tile-badge--sign"><i class="el-icon-date" aria-hidden="true"></i></span>
+      </button>
+    </div>
+
+    <div class="feed-tabs" role="tablist" aria-label="探店频道">
+      <button type="button" role="tab" class="feed-tab" :class="{'is-active': feedTab === 'hot'}" :aria-selected="feedTab === 'hot'" @click="switchFeedTab('hot')">推荐</button>
+      <button type="button" role="tab" class="feed-tab" :class="{'is-active': feedTab === 'follow'}" :aria-selected="feedTab === 'follow'" @click="switchFeedTab('follow')">关注</button>
+      <span class="feed-hint">{{feedTab === 'hot' ? '热门探店精选' : '关注达人动态'}}</span>
+    </div>
+
+    <template v-if="feedTab === 'hot'">
+      <div v-if="blogs.length === 0 && blogsStatus !== 'loading'" role="status">
+        <el-empty :description="blogsStatus === 'error' ? '探店笔记加载失败，请刷新页面重试。' : '暂无探店笔记，可以从上方分类浏览商户。'"></el-empty>
+      </div>
+      <div v-else-if="blogs.length" class="home-feed-grid">
+        <article class="blog-box" v-for="b in blogs" :key="b.id">
+          <a class="blog-link" :href="noteUrl(b.id)">
+            <div class="blog-img">
+              <img v-if="b.img" :src="b.img" alt="" @error="b.img = ''">
+              <span v-else>暂无封面</span>
+            </div>
+            <div class="blog-title">{{b.title}}</div>
+          </a>
+          <div class="blog-foot">
+            <div class="blog-user-icon"><img :src="b.icon || '/imgs/icons/default-icon.png'" alt=""></div>
+            <div class="blog-user-name">{{b.name}}</div>
+            <div class="blog-liked" :class="{'is-liked': b.isLike}" @click="addLike(b)">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path v-if="b.isLike" fill="#ff4d4f" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                <path v-else fill="none" stroke="#888" stroke-width="1.8" d="M12 20.5l-1.35-1.23C5.8 14.88 2.75 12.1 2.75 8.65c0-2.64 2.08-4.7 4.7-4.7 1.54 0 3.02.72 3.98 1.88L12 6.5l.57-.67c.96-1.16 2.44-1.88 3.98-1.88 2.62 0 4.7 2.06 4.7 4.7 0 3.45-3.05 6.23-7.9 10.62L12 20.5z"/>
+              </svg>
+              <span>{{b.liked}}</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </template>
+
+    <template v-else>
+      <div v-if="!loggedIn" role="status">
+        <el-empty :image-size="72" description="登录后查看关注达人的最新探店动态">
+          <el-button type="primary" size="small" @click="toLogin">去登录</el-button>
+        </el-empty>
+      </div>
+      <div v-else-if="followBlogs.length === 0 && followStatus !== 'loading'" role="status">
+        <el-empty :image-size="72" :description="followStatus === 'error' ? '关注动态加载失败，请重试。' : '暂无关注动态，去推荐里关注感兴趣的达人吧'"></el-empty>
+      </div>
+      <div v-else-if="followBlogs.length" class="home-feed-grid">
+        <article class="blog-box" v-for="b in followBlogs" :key="b.id">
+          <a class="blog-link" :href="noteUrl(b.id)">
+            <div class="blog-img">
+              <img v-if="b.img" :src="b.img" alt="" @error="b.img = ''">
+              <span v-else>暂无封面</span>
+            </div>
+            <div class="blog-title">{{b.title}}</div>
+          </a>
+          <div class="blog-foot">
+            <div class="blog-user-icon"><img :src="b.icon || '/imgs/icons/default-icon.png'" alt=""></div>
+            <div class="blog-user-name">{{b.name}}</div>
+            <div class="blog-liked" :class="{'is-liked': b.isLike}" @click="addLike(b)">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path v-if="b.isLike" fill="#ff4d4f" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                <path v-else fill="none" stroke="#888" stroke-width="1.8" d="M12 20.5l-1.35-1.23C5.8 14.88 2.75 12.1 2.75 8.65c0-2.64 2.08-4.7 4.7-4.7 1.54 0 3.02.72 3.98 1.88L12 6.5l.57-.67c.96-1.16 2.44-1.88 3.98-1.88 2.62 0 4.7 2.06 4.7 4.7 0 3.45-3.05 6.23-7.9 10.62L12 20.5z"/>
+              </svg>
+              <span>{{b.liked}}</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </template>
+  </div>
+
+  <el-dialog v-model="seckillOpen" title="全站限时秒杀" width="min(410px, 94vw)" align-center append-to-body>
+    <div v-if="seckillLoading" style="text-align:center;padding:24px 0;color:#888">正在加载进行中的秒杀活动…</div>
+    <el-empty v-else-if="!seckillList.length" :image-size="64" description="当前暂无进行中的秒杀券"></el-empty>
+    <div v-else class="seckill-modal-list">
+      <div class="seckill-modal-item" v-for="v in seckillList" :key="v.id">
+        <div class="seckill-modal-info">
+          <div class="seckill-modal-shop">{{v.shopName || ('店铺 #' + v.shopId)}}</div>
+          <div class="seckill-modal-title">{{v.title}}</div>
+          <div class="seckill-modal-meta">
+            <span class="seckill-modal-price">￥{{formatPrice(v.payValue)}}</span>
+            <span class="seckill-modal-orig">￥{{formatPrice(v.actualValue)}}</span>
+            <span class="seckill-modal-stock">剩 {{v.stock}} 张</span>
+          </div>
         </div>
+        <a class="seckill-modal-go" :href="'/shop-detail.html?id=' + encodeURIComponent(v.shopId)">去抢购</a>
       </div>
     </div>
-  </div>
+  </el-dialog>
+
   <foot-bar :active-btn="1"></foot-bar>
 </div>
 <script src="./js/vue.js?v=3.5.45"></script>
 <script src="./js/axios.min.js?v=1.21.0"></script>
-<!-- 引入组件库 -->
 <script src="./js/element.js?v=2.14.8"></script>
 <script src="./js/element-locale-zh-cn.js?v=2.14.8"></script>
 <script src="./js/common.js?v=20261111-p1"></script>
 <script src="./js/bootstrap.js?v=20261107"></script>
-<script src="./js/footer.js?v=20261107"></script>
+<script src="./js/footer.js?v=20261207d"></script>
 <script>
 
   const app = mountSmartLife({
     el: "#app",
     data: {
-      isReachBottom: false,
-      types: [], // 类型列表
-      blogs: [], // 播客列表
-      current: 1,// blog的页码
+      shopQuery: '',
+      types: [],
+      blogs: [],
+      blogsStatus: 'loading',
+      hasMoreBlogs: true,
+      current: 1,
+      feedTab: 'hot',
+      loggedIn: false,
+      followBlogs: [],
+      followStatus: 'idle',
+      followParams: {
+        minTime: 0,
+        offset: 0,
+      },
+      followHasMore: true,
+      signedToday: false,
+      signCount: 0,
+      seckillOpen: false,
+      seckillLoading: false,
+      seckillList: [],
     },
     created() {
-      // 查询类型
+      this.loggedIn = !!sessionStorage.getItem('token');
       this.queryTypes();
       this.queryHotBlogsScroll();
+      if (this.loggedIn) {
+        this.loadSignCount();
+      }
     },
     methods: {
       queryTypes() {
         axios.get("/shop-type/list")
           .then(({data}) => {
-            this.types = data;
+            this.types = data || [];
           })
           .catch(err => {
-            this.$message.error(err)
-          })
+            this.$message.error(err);
+          });
       },
       queryHotBlogsScroll() {
-        axios.get("/blog/hot?current=" + this.current)
+        this.blogsStatus = 'loading';
+        return axios.get("/blog/hot?current=" + this.current)
           .then(({data}) => {
-            data.forEach(b => b.img = b.images.split(",")[0]);
-            this.blogs = this.blogs.concat(data);
+            const rows = data || [];
+            rows.forEach(b => b.img = (b.images || '').split(',')[0]);
+            this.blogs = this.blogs.concat(rows);
+            this.current++;
+            this.hasMoreBlogs = rows.length === 10;
+            this.blogsStatus = 'ready';
           })
           .catch(err => {
-            this.$message.error(err)
+            this.blogsStatus = 'error';
+            this.$message.error(err);
+          });
+      },
+      switchFeedTab(tab) {
+        if (this.feedTab === tab) return;
+        this.feedTab = tab;
+        this.loggedIn = !!sessionStorage.getItem('token');
+        if (tab === 'follow' && this.loggedIn && this.followStatus === 'idle') {
+          this.queryFollowBlogs(true);
+        }
+      },
+      queryFollowBlogs(reset) {
+        if (!this.loggedIn) return;
+        if (reset) {
+          this.followParams = {minTime: Date.now() + 1, offset: 0};
+          this.followHasMore = true;
+        }
+        if (!this.followHasMore && !reset) return;
+        this.followStatus = 'loading';
+        return axios.get("/blog/of/follow", {
+            params: {
+              lastId: this.followParams.minTime || (Date.now() + 1),
+              offset: this.followParams.offset || 0
+            }
           })
+          .then(({data}) => {
+            const list = (data && data.list) ? data.list : [];
+            list.forEach(b => b.img = (b.images || '').split(',')[0]);
+            this.followBlogs = reset ? list : this.followBlogs.concat(list);
+            if (data && data.minTime) {
+              this.followParams = {minTime: data.minTime, offset: data.offset || 0};
+            }
+            this.followHasMore = list.length >= 2;
+            this.followStatus = 'ready';
+          })
+          .catch(err => {
+            this.followStatus = 'error';
+            this.$message.error(err);
+          });
+      },
+      loadSignCount() {
+        return axios.post("/user/sign/count")
+          .then(({data}) => {
+            this.signCount = Number(data) || 0;
+            this.signedToday = this.signCount > 0;
+          })
+          .catch(() => {});
+      },
+      doSign() {
+        if (!sessionStorage.getItem('token')) {
+          this.$message.info("请先登录后完成每日签到");
+          location.href = "/login.html";
+          return;
+        }
+        axios.post("/user/sign")
+          .then(() => axios.post("/user/sign/count"))
+          .then(({data}) => {
+            this.signCount = Number(data) || 1;
+            this.signedToday = true;
+            this.$message.success("今日签到成功，本月已连续签到 " + this.signCount + " 天");
+          })
+          .catch(err => this.$message.error(err));
+      },
+      openSeckillModal() {
+        this.seckillOpen = true;
+        this.seckillLoading = true;
+        axios.get("/voucher/seckill/active")
+          .then(({data}) => {
+            this.seckillList = data || [];
+          })
+          .catch(err => {
+            this.$message.error(err);
+          })
+          .finally(() => {
+            this.seckillLoading = false;
+          });
+      },
+      formatPrice(v) {
+        return util.formatPrice(v);
+      },
+      toCheckout() {
+        location.href = "/info.html#checkout";
+      },
+      toTopRank() {
+        location.href = "/shop-list.html?type=10001&name=" + encodeURIComponent("美食") + "&sortBy=score";
+      },
+      toLogin() {
+        location.href = "/login.html";
       },
       addLike(b) {
-        axios.put("/blog/like/" +b.id)
-          .then(({data}) => {
-            this.queryBlogById(b)
+        axios.put("/blog/like/" + b.id)
+          .then(() => {
+            this.queryBlogById(b);
           })
           .catch(err => {
-            this.$message.error(err)
-          })
+            this.$message.error(err);
+          });
       },
       queryBlogById(b) {
         axios.get("/blog/" + b.id)
@@ -111,29 +318,28 @@
             b.isLike = data.isLike;
           })
           .catch(() => {
-            this.$message.error
-            b.liked ++;
-          })
+            b.liked++;
+          });
       },
       onScroll(e) {
-        let scrollTop = e.target.scrollTop;
-        let offsetHeight = e.target.offsetHeight;
-        let scrollHeight = e.target.scrollHeight;
-        if (scrollTop + offsetHeight > scrollHeight && !this.isReachBottom) {
-          this.isReachBottom = true
-
-          // 再次查询下一页数据
-          this.current++;
-          this.queryHotBlogsScroll();
-        } else {
-          this.isReachBottom = false
+        const {scrollTop, clientHeight, scrollHeight} = e.target;
+        if (scrollTop + clientHeight >= scrollHeight - 2) {
+          if (this.feedTab === 'hot' && this.blogsStatus !== 'loading' && this.hasMoreBlogs) {
+            this.queryHotBlogsScroll();
+          } else if (this.feedTab === 'follow' && this.loggedIn && this.followStatus !== 'loading' && this.followHasMore) {
+            this.queryFollowBlogs(false);
+          }
         }
       },
-      toShopList(id, name) {
-        location.href = "/shop-list.html?type=" + id + "&name=" + name
+      searchShops() {
+        const name = this.shopQuery.trim();
+        if (name) location.href = '/shop-list.html?q=' + encodeURIComponent(name);
       },
-      toBlogDetail(b) {
-        location.href = "/blog-detail.html?id=" + b.id
+      toShopList(id, name) {
+        location.href = "/shop-list.html?type=" + id + "&name=" + encodeURIComponent(name);
+      },
+      noteUrl(id) {
+        return '/blog-detail.html?id=' + encodeURIComponent(id);
       }
     }
   })

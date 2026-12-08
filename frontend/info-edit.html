@@ -7,93 +7,46 @@
   <!-- 引入样式 -->
   <link rel="stylesheet" href="./css/element.css?v=2.14.8">
   <link rel="stylesheet" href="./css/element-icons.css?v=20261107">
-  <link href="./css/main.css?v=20261107" rel="stylesheet">
-  <link href="./css/info.css?v=20261107" rel="stylesheet">
-
-  <style type="text/css">
-
-  </style>
+  <link href="./css/main.css?v=20261207d" rel="stylesheet">
+  <link href="./css/info.css?v=20261207d" rel="stylesheet">
 </head>
 <body>
-<div id="app">
-  <div class="header">
-    <div class="header-back-btn" @click="goBack" ><i class="el-icon-arrow-left"></i></div>
-    <div class="header-title">资料编辑&nbsp;&nbsp;&nbsp;</div>
-  </div>
-  <div class="edit-container">
-    <div class="info-box">
-      <div class="info-item">
-        <div class="info-label">头像</div>
-        <div class="info-btn">
-          <img width="35" :src="user.icon || '/imgs/icons/default-icon.png'" alt="">
-          <div><i class="el-icon-arrow-right"></i></div>
-        </div>
+<div id="app" class="profile-page">
+  <header class="profile-top">
+    <button type="button" class="profile-back" aria-label="返回" @click="goBack"><i class="el-icon-arrow-left" aria-hidden="true"></i></button>
+    <h1>个人资料</h1>
+  </header>
+  <main class="profile-shell">
+    <p class="profile-readonly-note">当前展示账户基础资料（资料在线编辑与会员功能暂未开放）。</p>
+    <section class="profile-readonly-card" aria-label="基础资料">
+      <div class="profile-readonly-row">
+        <span class="profile-readonly-label">头像</span>
+        <img class="profile-readonly-avatar" :src="user.icon || '/imgs/icons/default-icon.png'" alt="">
       </div>
-      <div class="divider"></div>
-      <div class="info-item">
-        <div class="info-label">昵称</div>
-        <div class="info-btn">
-          <div>{{user.nickName}}</div>
-          <div>
-            <i class="el-icon-arrow-right"></i>
-          </div>
-        </div>
+      <div class="profile-readonly-row">
+        <span class="profile-readonly-label">昵称</span>
+        <span class="profile-readonly-value">{{user.nickName || '未设置'}}</span>
       </div>
-      <div class="divider"></div>
-      <div class="info-item">
-        <div class="info-label">个人介绍</div>
-        <div class="info-btn">
-          <div style="overflow: hidden; width: 150px;text-align: right">{{info.introduce || '介绍一下自己'}}</div>
-          <div>
-            <i class="el-icon-arrow-right"></i>
-          </div>
-        </div>
+      <div class="profile-readonly-row">
+        <span class="profile-readonly-label">个人介绍</span>
+        <span class="profile-readonly-value">{{info.introduce || '暂未填写'}}</span>
       </div>
-    </div>
-    <div class="info-box">
-      <div class="info-item">
-        <div class="info-label">性别</div>
-        <div class="info-btn">
-          <div>{{info.gender || '选择'}}</div>
-          <div><i class="el-icon-arrow-right"></i></div>
-        </div>
+    </section>
+    <section class="profile-readonly-card" aria-label="更多资料">
+      <div class="profile-readonly-row">
+        <span class="profile-readonly-label">性别</span>
+        <span class="profile-readonly-value">{{info.gender === 1 ? '女' : info.gender === 0 ? '男' : '未填写'}}</span>
       </div>
-      <div class="divider"></div>
-      <div class="info-item">
-        <div class="info-label">城市</div>
-        <div class="info-btn">
-          <div>{{info.city || '选择'}}</div>
-          <div><i class="el-icon-arrow-right"></i></div>
-        </div>
+      <div class="profile-readonly-row">
+        <span class="profile-readonly-label">城市</span>
+        <span class="profile-readonly-value">{{info.city || '未填写'}}</span>
       </div>
-      <div class="divider"></div>
-      <div class="info-item">
-        <div class="info-label">生日</div>
-        <div class="info-btn">
-          <div>{{info.birthday || '添加'}}</div>
-          <div><i class="el-icon-arrow-right"></i></div>
-        </div>
+      <div class="profile-readonly-row">
+        <span class="profile-readonly-label">生日</span>
+        <span class="profile-readonly-value">{{info.birthday || '未填写'}}</span>
       </div>
-    </div>
-
-    <div class="info-box">
-      <div class="info-item">
-        <div class="info-label">我的积分</div>
-        <div class="info-btn">
-          <div>查看积分</div>
-          <div><i class="el-icon-arrow-right"></i></div>
-        </div>
-      </div>
-      <div class="divider"></div>
-      <div class="info-item">
-        <div class="info-label">会员等级</div>
-        <div class="info-btn">
-          <div><a href="javascript:void(0)">成为VIP尊享特权</a></div>
-          <div><i class="el-icon-arrow-right"></i></div>
-        </div>
-      </div>
-    </div>
-  </div>
+    </section>
+  </main>
   <foot-bar :active-btn="4"></foot-bar>
 </div>
 <script src="./js/vue.js?v=3.5.45"></script>
@@ -103,7 +56,7 @@
 <script src="./js/element-locale-zh-cn.js?v=2.14.8"></script>
 <script src="./js/common.js?v=20261111-p1"></script>
 <script src="./js/bootstrap.js?v=20261107"></script>
-<script src="./js/footer.js?v=20261107"></script>
+<script src="./js/footer.js?v=20261207d"></script>
 <script>
 
   const app = mountSmartLife({

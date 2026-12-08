@@ -102,6 +102,20 @@ const SmartLifeVoucherBatchPanel={
   created() { this.batch.load(true); },
   methods:{
     state(value) { return {IMPORTING:'导入中',READY:'待处理',RUNNING:'处理中',COMPLETED:'已完成',PARTIAL:'含失败记录',IMPORT_FAILED:'导入失败',PROCESSING:'等待订单结果',SUCCEEDED:'订单已创建',FAILED:'失败'}[value] || value; },
+    errorText(value) {
+      return {
+        REJECTED_ALREADY_PURCHASED: '该用户已领取过此券',
+        REJECTED_OUT_OF_STOCK: '优惠券库存不足',
+        REJECTED_VOUCHER_UNAVAILABLE: '优惠券未上架或尚未就绪',
+        REJECTED_NOT_STARTED: '优惠券尚未开始领取',
+        REJECTED_ENDED: '优惠券领取已结束',
+        REJECTED_SEND_FAILED: '订单投递失败'
+      }[value] || value;
+    },
+    async refreshTasks() {
+      await this.batch.load(true);
+      if (this.batch.detail?.id) await this.batch.open(this.batch.detail.id);
+    },
     selectFile(event) { this.batch.file=event.target.files[0] || null; },
     async submitBatch(importing) {
       if(this.batch.busy) return;
@@ -119,7 +133,7 @@ const SmartLifeVoucherBatchPanel={
     <label class="batch-upload">或导入Excel <input type="file" accept=".xlsx" :disabled="batch.busy" aria-label="Excel发券名单" @change="selectFile"></label>
     <p class="orders-note">仅.xlsx，首行 userId，单列单工作表；用户ID建议设为文本，最多10000行，文件不超过5MiB。</p>
     <el-button :loading="batch.busy" :disabled="!batch.file" @click="submitBatch(true)">导入名单</el-button>
-    <div class="batch-toolbar"><strong>发券任务</strong><el-button :loading="batch.loading" @click="batch.load(true)">刷新任务</el-button></div>
+    <div class="batch-toolbar"><strong>发券任务</strong><el-button :loading="batch.loading" @click="refreshTasks">刷新任务</el-button></div>
     <p v-if="!batch.loading && !batch.tasks.length">暂无有权管理的发券任务</p>
     <article v-for="task in batch.tasks" :key="task.id" class="order-card">
       <div><strong>{{state(task.state)}}</strong><el-button :disabled="batch.busy" @click="batch.open(task.id)">查看明细</el-button></div>
@@ -139,7 +153,7 @@ const SmartLifeVoucherBatchPanel={
         <strong>第{{row.rowNumber}}行 · {{state(row.state)}}</strong>
         <p>用户：{{row.userId || '无效'}}<br>订单：{{row.orderId || '—'}}</p>
         <small>尝试{{row.attempts}}次<span v-if="row.retryable"> · 可重试</span></small>
-        <p v-if="row.error" class="batch-error">{{row.error}}</p>
+        <p v-if="row.error" class="batch-error">{{errorText(row.error)}}</p>
       </article>
       <el-button v-if="batch.rowMore" :loading="batch.rowLoading" @click="batch.moreRows()">更多明细</el-button>
     </section>
